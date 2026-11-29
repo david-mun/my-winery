@@ -6,13 +6,21 @@ export default async function Wines({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { db } = await pageUser();
+  const viewer = await pageUser();
   const p = await searchParams;
   const str = (key: string) =>
     typeof p[key] === "string" ? p[key] : undefined;
   return (
     <WineList
-      data={await collection(db)}
+      data={await collection(viewer, {
+        wines: true,
+        notes: true,
+        ratings: true,
+        receipts: true,
+        lines: true,
+        links: true,
+        assets: true,
+      })}
       filters={{
         q: str("q"),
         country: str("country"),

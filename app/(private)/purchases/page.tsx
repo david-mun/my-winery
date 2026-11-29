@@ -4,8 +4,8 @@ import { collection } from "@/lib/data";
 import { won } from "@/lib/domain";
 import { Button } from "@/components/ui/button";
 export default async function Purchases() {
-  const { db } = await pageUser(),
-    data = await collection(db);
+  const viewer = await pageUser();
+  const data = await collection(viewer, { receipts: true, merchants: true });
   return (
     <>
       <div className="page-heading">
@@ -25,7 +25,12 @@ export default async function Purchases() {
         {data.receipts
           .sort((a, b) => b.purchased_on.localeCompare(a.purchased_on))
           .map((r) => (
-            <Link className="record-row" href={"/purchases/" + r.id} key={r.id}>
+            <Link
+              className="record-row"
+              href={"/purchases/" + r.id}
+              key={r.id}
+              prefetch={false}
+            >
               <div>
                 <strong>{r.purchased_on}</strong>
                 <p>

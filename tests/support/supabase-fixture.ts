@@ -2,9 +2,18 @@
  * Never imported by app code. Listens only on loopback. No external network or emails.
  */
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { testDatabase } from "./database";
 const db = await testDatabase();
+const { privateKey, publicKey } = generateKeyPairSync("ec", {
+  namedCurve: "P-256",
+});
+const jwk = {
+  ...publicKey.export({ format: "jwk" }),
+  kid: "local-test-key",
+  alg: "ES256",
+  use: "sig",
+};
 type TestUser = { id: string; email: string; role: string; password: string };
 const users: TestUser[] = [];
 for (const project of ["mobile-360", "mobile-390", "tablet", "desktop"]) {
@@ -43,7 +52,21 @@ function userJson(u: TestUser) {
 function token(u: TestUser) {
   const enc = (o: unknown) =>
     Buffer.from(JSON.stringify(o)).toString("base64url");
-  return `${enc({ alg: "HS256", typ: "JWT" })}.${enc({ sub: u.id, exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(Date.now() / 1000), aud: "authenticated", role: "authenticated" })}.local-test-signature`;
+  const now = Math.floor(Date.now() / 1000);
+  const header = enc({ alg: jwk.alg, kid: jwk.kid, typ: "JWT" });
+  const payload = enc({
+    sub: u.id,
+    exp: now + 3600,
+    iat: now,
+    aud: "authenticated",
+    role: "authenticated",
+  });
+  const message = `${header}.${payload}`;
+  const signature = sign("sha256", Buffer.from(message), {
+    key: privateKey,
+    dsaEncoding: "ieee-p1363",
+  });
+  return `${message}.${signature.toString("base64url")}`;
 }
 function session(u: TestUser) {
   return {
@@ -104,6 +127,8 @@ const server = createServer((req, res) => {
       const u = users.find((x) => x.id === subject),
         service = req.headers.apikey === "local-test-secret";
       if (url.pathname === "/health") return send(200, { ok: true });
+      if (url.pathname === "/auth/v1/.well-known/jwks.json")
+        return send(200, { keys: [jwk] });
       if (url.pathname === "/auth/v1/token") {
         const account =
           url.searchParams.get("grant_type") === "refresh_token"

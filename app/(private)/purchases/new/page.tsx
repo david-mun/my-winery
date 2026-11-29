@@ -6,15 +6,18 @@ export default async function NewPurchase({
 }: {
   searchParams: Promise<{ wine?: string }>;
 }) {
-  const { db } = await pageUser();
+  const [viewer, { wine }] = await Promise.all([pageUser(), searchParams]);
+  const data = await collection(viewer, {
+    wines: true,
+    merchants: true,
+    receipts: true,
+    assets: true,
+  });
   return (
     <>
       <h1>구매 기록 추가</h1>
       <section className="panel">
-        <ReceiptForm
-          data={await collection(db)}
-          wineId={(await searchParams).wine}
-        />
+        <ReceiptForm data={data} wineId={wine} />
       </section>
     </>
   );

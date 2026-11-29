@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { supabase } from "@/lib/supabase/server";
 import { adminClient } from "@/lib/supabase/admin";
-import { AppError, requireUser } from "@/lib/auth";
+import { AppError, requireActiveUser, requireUser } from "@/lib/auth";
 import { assertOrigin, dbError, fail } from "@/lib/http";
 import { wineInput, noteInput, ratingInput, receiptInput } from "@/lib/domain";
 import { identityKey } from "@/lib/security";
@@ -87,7 +87,8 @@ async function handle(req: Request, ctx: Context) {
       }
       throw new AppError(404, "찾을 수 없습니다.");
     }
-    const { db, user, isAdmin } = await requireUser(resource === "admin");
+    const { db, user } =
+      resource === "admin" ? await requireUser(true) : await requireActiveUser();
     if (req.method !== "GET") await rate("write:" + user.id, 60);
     if (resource === "media") {
       if (req.method === "POST") {
@@ -197,7 +198,7 @@ async function handle(req: Request, ctx: Context) {
       uuid.parse(id);
       const { data: asset, error: lookupError } = await db
         .from("media_assets")
-        .select("*")
+        .select("object_path")
         .eq("id", id)
         .eq("owner_id", user.id)
         .maybeSingle();
@@ -224,7 +225,6 @@ async function handle(req: Request, ctx: Context) {
       }
     }
     if (resource === "admin") {
-      if (!isAdmin) throw new AppError(403, "관리자만 사용할 수 있습니다.");
       const admin = adminClient();
       if (req.method === "GET" && id === "users") {
         const { data: auth, error } = await admin.auth.admin.listUsers({

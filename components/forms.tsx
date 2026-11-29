@@ -647,7 +647,7 @@ export function ReceiptForm({
   wineId,
   demo = false,
 }: {
-  data: Collection;
+  data: Pick<Collection, "wines" | "receipts" | "merchants" | "assets">;
   initial?: ReceiptInput;
   wineId?: string;
   demo?: boolean;
@@ -1707,6 +1707,8 @@ export function MediaForm({
               <img
                 src={`/api/media/${a.id}`}
                 alt={kind === "wine" ? "내 와인 사진" : "비공개 구매 사진"}
+                loading="lazy"
+                decoding="async"
               />
             </a>
             {a.photo_credit && (
