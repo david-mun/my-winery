@@ -100,6 +100,7 @@ async function handle(req: Request, ctx: Context) {
         const kind = z.enum(["wine", "receipt"]).parse(form.get("kind")),
           target = uuid.parse(form.get("target"));
         const commonsId = form.get("commons_id");
+        const expectedPhoto = form.get("expected_wine_photo");
         if (
           commonsId == null &&
           (!(file instanceof File) || file.size > 10 * 1024 * 1024)
@@ -166,6 +167,25 @@ async function handle(req: Request, ctx: Context) {
               ? "사진의 사용 조건이나 파일을 확인하지 못했습니다. 직접 찍은 사진을 첨부하세요."
               : "JPEG/PNG/WebP 이미지(40MP 이하)만 지원합니다.",
           );
+        }
+        if (expectedPhoto !== null) {
+          if (kind !== "wine" || commonsId !== null)
+            throw new AppError(400, "와인 사진을 확인해 주세요.");
+          const expectedId =
+            expectedPhoto === "" ? null : uuid.parse(expectedPhoto);
+          const { data: covers, error } = await db
+            .from("media_assets")
+            .select("id")
+            .eq("owner_id", user.id)
+            .eq("wine_id", target)
+            .order("created_at", { ascending: false })
+            .limit(1);
+          dbError(error);
+          if ((covers?.[0]?.id ?? null) !== expectedId)
+            throw new AppError(
+              409,
+              "기존 사진이 바뀌었습니다. 새 사진을 다시 확인해 주세요.",
+            );
         }
         const admin = adminClient(),
           assetId = crypto.randomUUID(),

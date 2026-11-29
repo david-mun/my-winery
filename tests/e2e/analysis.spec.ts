@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   receiptFixture,
   wineFixture,
@@ -201,9 +201,9 @@ for (const count of [1, 3]) {
         bottle.source_photo = index === 2 ? 2 : 1;
         bottle.bottle_box =
           index === 0
-            ? [0, 0, 1000, 500]
+            ? [0, 0, 1000, 560]
             : index === 1
-              ? [0, 500, 1000, 1000]
+              ? [0, 440, 1000, 1000]
               : null;
       }
       bottle.observed.wine!.name = `Photo ${count} ${index} ${info.project.name}`;
@@ -403,7 +403,133 @@ for (const count of [1, 3]) {
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
+    if (count === 3)
+      await test.step("compare existing covers and confirm only one replacement", () =>
+        verifyBottlePhotoReplacement(page, info.project.name));
   });
+}
+
+async function verifyBottlePhotoReplacement(page: Page, project: string) {
+  const headers = { Origin: "http://127.0.0.1:3100" };
+  const image = async (background: string) =>
+    sharp({ create: { width: 80, height: 40, channels: 3, background } })
+      .png()
+      .toBuffer();
+  const original = {
+    name: "existing.png",
+    mimeType: "image/png",
+    buffer: await image("green"),
+  };
+  const existing: { name: string; id: string; photoId: string }[] = [];
+  for (const action of ["유지", "교체"]) {
+    const name = `사진 ${action} ${project}`;
+    const wine = await page.request.post("/api/wines", {
+      headers,
+      data: {
+        name_ko: name,
+        wine_type: "white",
+        name_original: null,
+        producer: null,
+        grape: null,
+        country: null,
+        region: null,
+        description: null,
+      },
+    });
+    expect(wine.ok()).toBe(true);
+    const { id } = await wine.json();
+    const photo = await page.request.post("/api/media", {
+      headers,
+      multipart: { kind: "wine", target: id, file: original },
+    });
+    expect(photo.ok()).toBe(true);
+    existing.push({ name, id, photoId: (await photo.json()).id });
+  }
+
+  const analysis = structuredClone(winePhotoFixture);
+  analysis.bottles.forEach((bottle, index) => {
+    bottle.observed.wine!.name = existing[index].name;
+    bottle.observed.wine!.producer = null;
+    bottle.bottle_box = index === 0 ? [0, 0, 1000, 500] : [0, 500, 1000, 1000];
+  });
+  await page.route("**/api/analysis/wine-photo", (route) =>
+    route.fulfill({ json: { task: "wine-photo", analysis, warnings: [] } }),
+  );
+  await page.goto("/purchases/new");
+  await page.getByRole("radio", { name: /^와인 사진/ }).check();
+  await page.getByLabel("와인 사진 선택", { exact: true }).setInputFiles({
+    name: "group.png",
+    mimeType: "image/png",
+    buffer: await image("blue"),
+  });
+  await page.getByRole("checkbox", { name: /전송할 사진을 확인했고/ }).check();
+  await page
+    .getByRole("button", { name: "Gemini로 분석", exact: true })
+    .click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "초안에 적용", exact: true }).click();
+
+  const oldPhotos = page.getByRole("img", { name: "기존 와인 병 사진" });
+  const newPhotos = page.getByRole("img", { name: "새 와인 병 사진" });
+  await expect(oldPhotos).toHaveCount(2);
+  await expect(newPhotos).toHaveCount(2);
+  for (const [index, wine] of existing.entries()) {
+    await expect(oldPhotos.nth(index)).toHaveAttribute(
+      "src",
+      `/api/media/${wine.photoId}`,
+    );
+    await expect(newPhotos.nth(index)).toHaveAttribute("src", /^blob:/);
+    await expect(newPhotos.nth(index)).toBeVisible();
+  }
+  const keep = page.getByRole("button", {
+    name: "기존 사진 유지",
+    exact: true,
+  });
+  const replace = page.getByRole("button", {
+    name: "새 사진으로 교체",
+    exact: true,
+  });
+  await expect(keep.first()).toHaveAttribute("aria-pressed", "true");
+  await replace.nth(1).click();
+  await expect(replace.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(keep.first()).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("구매일 *", { exact: true }).fill("2026-10-12");
+  await page.getByLabel("구매처 *", { exact: true }).selectOption("__new__");
+  await page
+    .getByLabel("새 구매처 이름 *", { exact: true })
+    .fill(`사진 비교 ${project}`);
+  await page.getByLabel("품목 1 금액").fill("10000");
+  await page.getByLabel("품목 2 금액").fill("10000");
+  await page.getByRole("checkbox", { name: /와인 사진과 와인 정보/ }).check();
+  await page.getByRole("button", { name: "구매 저장", exact: true }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]+$/);
+  for (const [index, wine] of existing.entries()) {
+    await page.goto(`/wines/${wine.id}`);
+    const cover = page.locator(".detail-hero img.wine-photo");
+    const oldSrc = `/api/media/${wine.photoId}`;
+    if (index === 0) {
+      await expect(cover).toHaveAttribute("src", oldSrc);
+      continue;
+    }
+    await expect(cover).not.toHaveAttribute("src", oldSrc);
+    const response = await page.request.get((await cover.getAttribute("src"))!);
+    const pixels = await sharp(await response.body())
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    expect(pixels[2]).toBeGreaterThan(220);
+    expect((await page.request.get(oldSrc)).ok()).toBe(true);
+    const stale = await page.request.post("/api/media", {
+      headers,
+      multipart: {
+        kind: "wine",
+        target: wine.id,
+        expected_wine_photo: wine.photoId,
+        file: original,
+      },
+    });
+    expect(stale.status()).toBe(409);
+  }
 }
 
 test("switching photo options cancels old analysis and prevents stale receipt data from entering the wine draft", async ({

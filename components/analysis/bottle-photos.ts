@@ -23,7 +23,11 @@ export async function bottlePhotos(
     if (!bottles.length) continue;
 
     const valid = bottles.filter(
-      ({ bottle_box: box }) => box && box[0] < box[2] && box[1] < box[3],
+      ({ bottle_box: box }) =>
+        box &&
+        box[0] < box[2] &&
+        box[1] < box[3] &&
+        !(box[0] === 0 && box[1] === 0 && box[2] === 1000 && box[3] === 1000),
     );
     if (!valid.length) continue;
     const bitmap = await createImageBitmap(file).catch(() => null);
@@ -35,21 +39,39 @@ export async function bottlePhotos(
       for (const bottle of valid) {
         signal.throwIfAborted();
         const [top, left, bottom, right] = bottle.bottle_box!;
-        const overlaps = valid.some(({ index, bottle_box: box }) => {
-          if (index === bottle.index || !box) return false;
-          return (
-            Math.min(right, box[3]) > Math.max(left, box[1]) &&
-            Math.min(bottom, box[2]) > Math.max(top, box[0])
-          );
+        const center = (left + right) / 2;
+        let cropLeft = left;
+        let cropRight = right;
+        const ambiguous = valid.some(({ index, bottle_box: neighbor }) => {
+          if (index === bottle.index || !neighbor) return false;
+          const [neighborTop, neighborLeft, neighborBottom, neighborRight] =
+            neighbor;
+          const sharedLeft = Math.max(left, neighborLeft);
+          const sharedRight = Math.min(right, neighborRight);
+          if (
+            sharedLeft >= sharedRight ||
+            Math.max(top, neighborTop) >= Math.min(bottom, neighborBottom)
+          )
+            return false;
+          if (
+            sharedRight - sharedLeft >
+            Math.min(right - left, neighborRight - neighborLeft) / 2
+          )
+            return true;
+          // Keep the center of each bottle while trimming their shared edge.
+          const seam = Math.round((sharedLeft + sharedRight) / 2);
+          const neighborCenter = (neighborLeft + neighborRight) / 2;
+          if (center < seam && seam < neighborCenter)
+            cropRight = Math.min(cropRight, seam);
+          else if (neighborCenter < seam && seam < center)
+            cropLeft = Math.max(cropLeft, seam);
+          else return true;
+          return false;
         });
-        if (
-          overlaps ||
-          (top === 0 && left === 0 && bottom === 1000 && right === 1000)
-        )
-          continue;
-        const x = Math.floor((left * bitmap.width) / 1000);
+        if (ambiguous) continue;
+        const x = Math.round((cropLeft * bitmap.width) / 1000);
         const y = Math.floor((top * bitmap.height) / 1000);
-        const width = Math.ceil((right * bitmap.width) / 1000) - x;
+        const width = Math.round((cropRight * bitmap.width) / 1000) - x;
         const height = Math.ceil((bottom * bitmap.height) / 1000) - y;
         if (width < 4 || height < 4) continue;
         canvas.width = width;
