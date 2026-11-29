@@ -1204,6 +1204,23 @@ footer span {
 .purchase-source-options strong, .purchase-source-options small { display: block; }
 .purchase-source-options small { margin-top: 5px; color: #6b6b65; }
 @media (max-width: 480px) { .purchase-source-options { grid-template-columns: 1fr; } }
+.wine-photo-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 12px;
+}
+.wine-photo-comparison figure {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.wine-photo-comparison img {
+  width: 100%;
+  height: 140px;
+  object-fit: contain;
+}
 .photo-analysis .form-actions > label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; max-width: 100%; min-width: 0; }
 .photo-analysis input[type="file"] { width: 100%; max-width: 100%; min-width: 0; }
 .photo-analysis .form-grid > label { min-width: 0; }
