@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { vivinoReference } from "./vivino";
 export const wineTypes = {
   red: "레드",
   white: "화이트",
@@ -50,6 +51,7 @@ export const wineInput = z.object({
   country: text,
   region: text,
   description: z.string().max(5000).nullable(),
+  vivino_url: vivinoReference,
 });
 export const noteInput = z
   .object({
@@ -107,6 +109,7 @@ const bottle = z.object({
   producer: z.string().trim().max(200).nullable().optional(),
   name_original: z.string().trim().max(200).nullable().optional(),
   description: z.string().trim().max(5000).nullable().optional(),
+  vivino_url: vivinoReference,
   wine_type: wineInput.shape.wine_type.optional(),
   country: z.string().trim().max(200).nullable().optional(),
   region: z.string().trim().max(200).nullable().optional(),

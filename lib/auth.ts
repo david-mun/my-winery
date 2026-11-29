@@ -3,14 +3,8 @@ import { cache } from "react";
 import { ServiceConfigurationError } from "./env";
 import { redirect } from "next/navigation";
 import { supabase } from "./supabase/server";
-export class AppError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+import { AppError } from "./app-error";
+export { AppError } from "./app-error";
 async function authenticatedUser() {
   const db = await supabase();
   const {

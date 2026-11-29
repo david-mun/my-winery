@@ -37,6 +37,86 @@ async function denied(sql: string, args: unknown[] = []) {
   expect(failed).toBe(true);
 }
 const plan = () => snapshot("tests/fixtures/data", A);
+it("stores selected Vivino references atomically, preserves skipped links, rejects unsafe URLs and foreign-owner writes", async () => {
+  await as(B);
+  const save = "select public.save_receipt_targets($1::jsonb) result";
+  const payload = {
+    purchased_on: "2026-10-10",
+    paid_amount: 39900,
+    discount_amount: 0,
+    lines: [
+      {
+        line_kind: "bundle",
+        raw_label: "reference bundle",
+        line_amount: 39900,
+        wines: [
+          {
+            wine_name: "Reference Wine",
+            bottle_quantity: 1,
+            vivino_url: "https://www.vivino.com/w/1182890",
+          },
+          { wine_name: "Second Wine", bottle_quantity: 1 },
+        ],
+      },
+    ],
+  };
+  const result = (await value(save, [JSON.stringify(payload)]))!.result as {
+    targets: string[][];
+  };
+  const id = result.targets[0][0];
+  expect(
+    (await value("select vivino_url from wines where id=$1", [id]))?.vivino_url,
+  ).toBe(payload.lines[0].wines[0].vivino_url);
+  expect((await value("select count(*)::int n from external_ratings"))?.n).toBe(
+    0,
+  );
+  expect(
+    (
+      await value(
+        "select bool_and(allocated_amount is null) ok from receipt_line_wines",
+      )
+    )?.ok,
+  ).toBe(true);
+  const skipped = structuredClone(payload);
+  delete (skipped.lines[0].wines[0] as { vivino_url?: string }).vivino_url;
+  await value(save, [JSON.stringify(skipped)]);
+  expect(
+    (await value("select vivino_url from wines where id=$1", [id]))?.vivino_url,
+  ).toBe(payload.lines[0].wines[0].vivino_url);
+  for (const url of [
+    "https://www.vivino.com.evil.test/w/12",
+    "https://user@www.vivino.com/w/12",
+    "javascript:alert(1)",
+    "https://www.vivino.com/en/toplists/foo",
+  ]) {
+    const bad = structuredClone(payload);
+    bad.lines[0].wines[0].vivino_url = url;
+    await denied(save, [JSON.stringify(bad)]);
+    await denied("update wines set vivino_url=$1 where id=$2", [url, id]);
+  }
+  expect(
+    (await value("select count(*)::int n from purchase_receipts"))?.n,
+  ).toBe(2);
+  await as(A);
+  const foreign = structuredClone(payload);
+  Object.assign(foreign.lines[0].wines[0], {
+    wine_id: id,
+    vivino_url: "https://www.vivino.com/w/1655",
+  });
+  await denied(save, [JSON.stringify(foreign)]);
+  expect(
+    (
+      await db.query(
+        "update wines set vivino_url=null where id=$1 returning id",
+        [id],
+      )
+    ).rows,
+  ).toHaveLength(0);
+  await as(B);
+  expect(
+    (await value("select vivino_url from wines where id=$1", [id]))?.vivino_url,
+  ).toBe(payload.lines[0].wines[0].vivino_url);
+});
 async function apply() {
   await as(null, "service_role");
   return value("select public.apply_snapshot($1,$2::jsonb) result", [

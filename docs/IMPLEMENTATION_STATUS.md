@@ -217,3 +217,58 @@ lint/typecheck/build, 단위·DB 62개, 브라우저 52개 통과. 브라우저 
 구매 추가의 영수증·와인 분석 및 병 사진 첨부에서 카메라 촬영 옵션을 제거했다. 구매 추가·수정 및 데모에서 Eclavin 공개 와인 DB 검색과 관련 API를 제거했다. 사진 선택, 상품명 직접 입력, 개인 컬렉션 연결과 공개 병 사진 첨부는 구매 흐름에서 사용할 수 있다.
 
 lint, 타입 검사, 단위·DB 테스트 82개, 로컬 PostgreSQL 테스트, 스냅샷 dry-run, 프로덕션 빌드, Playwright 76개 및 `git diff --check`를 통과했다. Playwright에서 360·390·768·1440px 화면의 파일 선택, 직접 입력 및 구매 흐름을 확인했다. 기존 Next.js 보안 업데이트 경고가 표시됐으며 빌드는 재실행에서 성공했다.
+## 2026-11-28 — Gemini Vivino URL 검색 API 확인
+
+- 기존 로컬 설정의 `gemini-3.1-flash-lite`와 `generateContent`를 사용했다. 공개 상품명 `Georges Michel Sauvignon Blanc`과 `site:vivino.com` 검색 지시만 전송했으며 사진·구매 내역·개인정보를 전송하지 않았다.
+- `tools: [{ google_search: {} }]` 검색 요청: HTTP 429 / 약 0.3초 / RESOURCE_EXHAUSTED. 공급자는 현재 quota 초과와 한도·결제 확인을 안내했으나 구체적 quota 항목은 반환하지 않았다. Vivino URL이나 grounding 근거는 받지 못했다.
+- 검색 없는 `Reply with exactly OK.` 대조 요청: HTTP 503 / 약 1.6초 / UNAVAILABLE. 1회 재시도도 HTTP 503 / 약 5.8초로 모델 혼잡 안내를 받았다. 실제 Google API 요청은 총 3회이며, 그 전에 sandbox에서 DNS 실패한 시도 1회가 있었다.
+- 모델의 검색 도구 지원, JSON 스키마와 검색 조합, 상품 링크 정확성은 확인하지 못했다. 검색 한도와 일반 요청 한도도 이 결과만으로 구분할 수 없다.
+- 키를 출력·복사·변경하지 않았다. 임시 실행기는 `/private/tmp/my-winery-vivino-grounding-20261128.mjs`, 키를 제거한 응답은 `/private/tmp/my-winery-vivino-grounding-20261128/`에 보관했다. 대조 응답 파일은 재시도 결과로 교체된다. 앱 코드·DB·배포 변경은 없다.
+- 검증: 실제 HTTP 응답과 오류 JSON 확인, `git diff --check`. 문서 기록만 변경하여 lint/typecheck/단위 테스트/build/E2E는 실행하지 않았다.
+
+### 같은 날 — 다른 모델 비교
+
+모델 목록 조회는 HTTP 200이었다. 같은 공개 와인명과 동일한 검색 프롬프트로 아래 실호출을 수행했다.
+
+| 모델 | Google 검색 요청 | 검색 없는 대조 요청 |
+|---|---|---|
+| `gemini-3.5-flash-lite` | 429 RESOURCE_EXHAUSTED / 약 0.25초 | 200 STOP / OK / 약 0.8초 |
+| `gemini-3.5-flash` | 429 RESOURCE_EXHAUSTED / 약 0.25초 | 미실행 |
+| `gemini-2.5-flash` | 404 NOT_FOUND / 약 0.22초 / 신규 사용자 이용 불가 | 미실행 |
+| `gemini-3.8-flash` | 429 RESOURCE_EXHAUSTED / 약 0.24초 | 미실행 |
+
+3.8 Flash는 2.5 Flash의 오류 응답이 대체 모델로 안내해 추가 확인했다. 이번 후속은 목록 조회 1회와 생성 요청 5회이며, Vivino 링크·검색 근거는 받지 못했다. 3.5 Flash Lite의 일반 생성 성공은 키 인증과 기본 호출 가능성을 확인하지만 검색용 quota 항목이나 상품 URL 정확성은 입증하지 않는다. 임시 응답 파일명에 모델·시각을 추가해 이전 결과를 보존했다. 앱 설정·키·결제·DB·배포는 변경하지 않았다. 문서 변경만 있어 `git diff --check`를 실행했고 lint/typecheck/단위 테스트/build/E2E는 재실행하지 않았다.
+
+### 같은 날 — 현재 운영 상품명 검색 장애 재현
+
+- 코드 경로는 `components/catalog-picker.tsx` → `POST /api/wine-search` → `https://www.eclavin.com/api/wines?q=...`이며 Gemini 사진 분석/Google 검색과 별개다.
+- Eclavin API에 `조지 미쉘`, `Russian Jack`을 각각 실제 요청했다. 둘 다 HTTP 402, `x-vercel-error: DEPLOYMENT_DISABLED`, `Payment required` 본문을 약 0.09초에 반환했다. 리다이렉트는 없었다. 공개 `/wines` 페이지도 HTTP 402와 같은 본문이었다. 외부 서비스 중지의 세부 원인·복구 일정은 확인하지 못했다.
+- 운영 `https://my-winery.vercel.app/api/wine-search`에 같은 origin과 `{"q":"Russian Jack"}`을 전송했다. HTTP 503 / 약 0.39초, `공개 와인 검색에 연결하지 못했습니다. 영수증 상품명으로 저장할 수 있습니다.` 응답을 받아 앱에서도 실제 장애를 재현했다. 이 검색은 공개 읽기 전용 경로이며 DB·구매·사용자 데이터는 변경하지 않았다.
+- 실행한 검증은 실제 HTTP 호출 4회와 상태·헤더·본문 확인, 코드의 upstream 오류 처리 및 UI 안내 확인, `git diff --check`다. 응답은 `/private/tmp/my-winery-eclavin-*`, `/private/tmp/my-winery-catalog-live.*`에 보관했다. 앱 코드 변경이 없어 lint/typecheck/단위 테스트/build/E2E는 실행하지 않았다. 공급자 복구 또는 별도 대체 검색 구현 전에는 현재 상품명 검색을 정상으로 판단할 수 없다.
+
+## 2026-11-29 — Tavily 무료 범위용 Vivino 검색 시험
+
+사용자 제공 키로 `POST https://api.tavily.com/search`를 실제 호출했다. `search_depth=basic`, `auto_parameters=false`, `include_domains=["vivino.com"]`, `max_results=3`, `include_answer=false`, `include_raw_content=false`, `include_images=false`, `include_usage=true`를 사용했다. 이전 Gemini 실험에 등장한 공개 영문 와인명을 검색어로 직접 입력했으며 이번에 Gemini 사진 분석은 호출하지 않았다.
+
+| 검색어 | HTTP / 소요 시간 | 응답에서 확인한 상품 후보 |
+|---|---|---|
+| Georges Michel Sauvignon Blanc | 200 / 약 1.8초 | Golden Mile `/w/1240182`, Swan's Flight `/w/2408398`; 제품 구분 필요 |
+| Russian Jack Sauvignon Blanc | 200 / 약 2.2초 | 기본 상품 `/w/1182890`, Call Me Later `/w/13341508`; 첫 2개는 언어만 다른 같은 기본 상품 |
+| Antinori Peppoli Chianti Classico | 200 / 약 1.3초 | Pèppoli Chianti Classico `/w/1655`; 나머지 2개는 상품 페이지가 아닌 순위 페이지 |
+
+각 응답의 `usage.credits=1`, 총 3크레딧이었다. 무료 기본 검색 조건으로 요청했으며 계정의 남은 크레딧·종량제 설정은 조회하거나 변경하지 않았다. API 호출 전 sandbox DNS 실패 1회는 네트워크 검색 요청에 도달하지 못했다. 실제 전송은 공개 와인명뿐이고 사진·구매·개인 셀러 데이터는 전송하지 않았다.
+
+HTTPS 및 정확한 Vivino 호스트 검사, `/w/{id}` 상품 경로 필터, 동일 상품 ID의 언어별 중복 제거를 받은 응답에 적용해 위 후보를 확인했다. URL 반환과 제목의 일치 후보 확인은 성공했지만 원본 라벨과의 상품 동일성·페이지 실시간 접근·빈티지·평점 정확성은 검증하지 않았다. 표본은 3건이며 일반적인 검색 성공률을 보장하지 않는다.
+
+키를 제거한 응답은 `/private/tmp/my-winery-tavily-20261129/`, 키 없는 임시 실행기는 `/private/tmp/my-winery-tavily-20261129.mjs`에 보관했다. 호출용 자격증명 파일은 권한 0600으로 준비해 시험 후 삭제했고 저장소·결과 문서·프로세스 인자에 키를 넣지 않았다. 앱 코드·설정·DB·배포 변경은 없다. 검증은 실제 응답·크레딧·상품 URL 필터 및 중복 제거·임시 자격증명 삭제 확인과 `git diff --check`이며, 문서 변경만 있어 lint/typecheck/단위 테스트/build/E2E는 실행하지 않았다.
+## 2026-11-29 — Vivino 후보 선택·저장 구현
+
+`codex/tavily-vivino-picker`를 만들고 최신 `origin/main`(`df14509`)을 반영했다. 기존 API 실험 기록과 main의 후속 UI/분석 변경을 모두 보존했다. 구매 품목과 와인 수정에 명시적 Vivino 링크 검색을 추가했다. Gemini 후보 영문명을 우선 사용하며 검색된 상품 후보를 사용자가 확인·선택한다. 하나여도 자동 선택하지 않고 동일 상품 ID의 언어별 결과는 합친다. 이름 변경 시 이전 후보와 선택을 초기화하고, 취소·실패·한도 초과 시 수동 구매 저장을 유지한다.
+
+선택 URL은 새 `wines.vivino_url`에 저장하고 와인 상세에 표시한다. 구매 저장 트랜잭션에서 신규/기존 owner wine의 명시적 링크 선택만 반영하며 선택 생략은 기존 링크를 보존한다. 직접 와인 수정에서 해제할 수 있다. URL 호스트·HTTPS·상품 경로를 서버/DB 양쪽에서 검사한다. 외부 점수·시음일·이미지·가격은 생성하지 않고 기존 마스터 상세·세트 미배분·영수증 할인·owner RLS를 유지한다.
+
+로그인·활성 회원·same-origin 검증 후 서버에서만 Tavily 키를 사용한다. 무료 계정/종량제 한도·사용량/남은 무료 크레딧 조회 실패 시 검색을 중단한다. 기본 검색 1회만 사용하고 DB 원자 카운터로 사용자 분당 5회·일 30회·UTC 전체 월 900회를 제한한다. 실제 서버 모듈 호출은 무료 계정 확인 후 러시안 잭 링크를 약 2.9초에 반환했다. Vercel Production에만 Tavily 키를 암호화 환경변수로 등록했다. 로컬에 불필요한 기존 비밀값은 복사하지 않았다.
+
+검증 완료: lint, typecheck, 단위/DB 90개(11파일), 전체 Playwright 84개(360/390/768/1440px 및 미설정 Preview), native PostgreSQL에서 10개 마이그레이션 적용·재적용·RLS/동시성 검증, 가상 스냅샷 dry-run(10종/12병/2건/293,900원), `git diff --check`. 모바일·데스크톱 후보 패널 PNG를 육안 확인했다. 브라우저 테스트는 가상 Tavily 응답과 로컬 Auth/Storage/PGlite를 사용했고 실제 공급자 모듈 호출과 구분한다. 클라이언트 빌드에서 실제 Tavily 키 일치 0건을 확인했다. 기존 Next.js 16.4.4 보안 업그레이드 권고로 첫 build가 중단됐으며 같은 명령 재실행은 통과했다. 보안 업그레이드 권고는 남아 있다.
+
+운영 반영은 사용자 요청 범위로 진행한다. 사전 DB 계획에서 이력 9개·미적용 `202611290001` 1건을 확인했다. 검증한 버전형 마이그레이션을 적용하고 PR/CI/main 병합 및 해당 커밋의 Vercel 운영 alias를 확인한다. 운영 사용자 데이터를 만들어 저장하는 실험은 하지 않는다.
