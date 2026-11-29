@@ -641,6 +641,10 @@ type EditorLine = Omit<InputLine, "line_amount" | "wines"> & {
     collectionMatch?: CollectionMatch;
   })[];
 };
+function carryAnalyzedPhoto(photo: BottlePhoto | undefined, sameWine: boolean) {
+  if (!photo || !("file" in photo) || !photo.analysisSource) return;
+  return sameWine ? photo : { ...photo, replacementId: undefined };
+}
 export function ReceiptForm({
   data,
   initial,
@@ -778,11 +782,7 @@ export function ReceiptForm({
                 vintage_label: "UNKNOWN",
                 bottle_quantity: 1,
                 analysisDetails: bottle.product_candidate,
-                bottlePhoto:
-                  link.wine_id &&
-                  data.assets.some((asset) => asset.wine_id === link.wine_id)
-                    ? undefined
-                    : bottlePhotos?.[index],
+                bottlePhoto: bottlePhotos?.[index],
               },
             ],
           };
@@ -883,9 +883,11 @@ export function ReceiptForm({
             }
           }
           let bottleFailed = false;
-          const coveredWines = new Set(
-            data.assets.map((asset) => asset.wine_id),
-          );
+          const covers = new Map<string, string>();
+          for (const asset of data.assets)
+            if (asset.wine_id && !covers.has(asset.wine_id))
+              covers.set(asset.wine_id, asset.id);
+          const handledPhotoTargets = new Set<string>();
           for (const [i, line] of lines.entries())
             for (const [j, bottle] of line.wines.entries()) {
               const picked = bottle.bottlePhoto;
@@ -895,7 +897,7 @@ export function ReceiptForm({
                 picked &&
                 !("file" in picked && picked.analysisSource)
               )
-                coveredWines.add(target);
+                handledPhotoTargets.add(target);
             }
           for (const [i, line] of lines.entries())
             for (const [j, bottle] of line.wines.entries()) {
@@ -904,16 +906,25 @@ export function ReceiptForm({
               try {
                 const target = result.targets?.[i]?.[j];
                 if (!target) throw Error();
-                const automatic = "file" in picked && picked.analysisSource;
-                if (automatic && coveredWines.has(target)) continue;
                 const upload = new FormData();
                 upload.set("kind", "wine");
                 upload.set("target", target);
-                if ("hit" in picked)
+                if ("hit" in picked) {
                   upload.set("commons_id", String(picked.hit.id));
-                else upload.set("file", picked.file);
+                } else {
+                  if (picked.analysisSource) {
+                    const existing = covers.get(target);
+                    if (
+                      handledPhotoTargets.has(target) ||
+                      picked.replacementId !== existing
+                    )
+                      continue;
+                    upload.set("expected_wine_photo", existing ?? "");
+                  }
+                  upload.set("file", picked.file);
+                }
                 await request("/api/media", "POST", upload);
-                if (automatic) coveredWines.add(target);
+                handledPhotoTargets.add(target);
               } catch {
                 bottleFailed = true;
               }
@@ -1239,18 +1250,12 @@ export function ReceiptForm({
                                       null,
                                   }
                                 : {}),
-                              bottlePhoto:
-                                bottle.bottlePhoto &&
-                                "file" in bottle.bottlePhoto &&
-                                bottle.bottlePhoto.analysisSource &&
-                                !(
-                                  matches.length === 1 &&
-                                  data.assets.some(
-                                    (asset) => asset.wine_id === matches[0].id,
-                                  )
-                                )
-                                  ? bottle.bottlePhoto
-                                  : undefined,
+                              bottlePhoto: carryAnalyzedPhoto(
+                                bottle.bottlePhoto,
+                                (matches.length === 1
+                                  ? matches[0].id
+                                  : undefined) === bottle.wine_id,
+                              ),
                               catalogOriginal: undefined,
                             }
                           : bottle,
@@ -1284,7 +1289,10 @@ export function ReceiptForm({
                                   country: undefined,
                                   region: undefined,
                                   grape: undefined,
-                                  bottlePhoto: undefined,
+                                  bottlePhoto: carryAnalyzedPhoto(
+                                    x.bottlePhoto,
+                                    chosen?.id === x.wine_id,
+                                  ),
                                 }
                               : x,
                           ),
@@ -1481,6 +1489,7 @@ export function ReceiptForm({
                   data.assets.find((a) => a.wine_id === w.wine_id)?.id
                 }
                 photo={w.bottlePhoto}
+                disabled={s.busy}
                 onChange={(photo) =>
                   setLines((old) =>
                     old.map((line, index) =>

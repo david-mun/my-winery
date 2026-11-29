@@ -7,17 +7,20 @@ import { Button } from "./ui/button";
 import { commonsPhotos, type WinePhotoHit } from "@/lib/wine-photo-catalog";
 import { prepareUpload } from "@/lib/image-client";
 export type BottlePhoto =
-  { file: File; analysisSource?: File } | { hit: WinePhotoHit };
+  | { file: File; analysisSource?: File; replacementId?: string }
+  | { hit: WinePhotoHit };
 export function WinePhotoInput({
   name,
   existingId,
   photo,
   onChange,
+  disabled = false,
 }: {
   name: string;
   existingId?: string;
   photo?: BottlePhoto;
   onChange: (p?: BottlePhoto) => void;
+  disabled?: boolean;
 }) {
   const [hits, setHits] = useState<WinePhotoHit[]>([]),
     [status, setStatus] = useState("");
@@ -93,11 +96,15 @@ export function WinePhotoInput({
     : existingId
       ? "/api/media/" + existingId
       : "";
-  const automatic = photo && "file" in photo && photo.analysisSource;
+  const automatic = photo && "file" in photo && photo.analysisSource && photo;
+  const comparison = automatic && existingId && automatic;
+  const replace = Boolean(
+    comparison && comparison.replacementId === existingId,
+  );
   const preview = photo && "file" in photo && (
     <img
       ref={localPreview}
-      alt="와인 병 사진 미리보기"
+      alt={comparison ? "새 와인 병 사진" : "와인 병 사진 미리보기"}
       style={{
         display: "block",
         maxHeight: 140,
@@ -107,18 +114,61 @@ export function WinePhotoInput({
     />
   );
   return (
-    <details className="purchase-line">
+    <details className="purchase-line" open={comparison ? true : undefined}>
       <summary className="text-link">
         와인 병 사진{" "}
-        {automatic
-          ? "· 분석 사진 첨부 예정"
-          : photo
-            ? "· 첨부 예정"
-            : existingId
-              ? "· 등록됨"
-              : "· 선택 사항"}
-        {automatic && preview}
+        {comparison
+          ? replace
+            ? "· 새 사진으로 교체 예정"
+            : "· 기존 사진 유지"
+          : automatic
+            ? "· 분석 사진 첨부 예정"
+            : photo
+              ? "· 첨부 예정"
+              : existingId
+                ? "· 등록됨"
+                : "· 선택 사항"}
+        {automatic && !comparison && preview}
       </summary>
+      {comparison && (
+        <>
+          <p>카드 사진을 분석 사진으로 바꿀까요?</p>
+          <div className="wine-photo-comparison">
+            <figure>
+              <img src={`/api/media/${existingId}`} alt="기존 와인 병 사진" />
+              <figcaption>기존 사진</figcaption>
+            </figure>
+            <figure>
+              {preview}
+              <figcaption>분석 사진</figcaption>
+            </figure>
+          </div>
+          <div className="form-actions">
+            <Button
+              type="button"
+              variant={replace ? "outline" : "default"}
+              aria-pressed={!replace}
+              disabled={disabled}
+              onClick={() =>
+                onChange({ ...comparison, replacementId: undefined })
+              }
+            >
+              기존 사진 유지
+            </Button>
+            <Button
+              type="button"
+              variant={replace ? "default" : "outline"}
+              aria-pressed={replace}
+              disabled={disabled}
+              onClick={() =>
+                onChange({ ...comparison, replacementId: existingId })
+              }
+            >
+              새 사진으로 교체
+            </Button>
+          </div>
+        </>
+      )}
       {!automatic && preview}
       {src && (
         <img
