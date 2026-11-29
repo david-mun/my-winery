@@ -9,9 +9,6 @@ import {
 import type { ReceiptInput } from "../../lib/domain";
 
 test.beforeEach(async ({ page }, info) => {
-  await page.route("**/api/wine-search", (r) =>
-    r.fulfill({ json: { candidates: [], exactId: null } }),
-  );
   await page.goto("/login");
   await page
     .getByLabel("이메일", { exact: true })
@@ -93,6 +90,7 @@ for (const task of ["receipt", "wine-photo"] as const) {
     await page.goto("/purchases/new");
     if (task === "wine-photo")
       await page.getByRole("radio", { name: /^와인 사진/ }).check();
+    await expect(page.locator('input[type="file"][capture]')).toHaveCount(0);
     const fileInput = page.getByLabel(
       task === "receipt" ? "영수증 사진 선택" : "와인 사진 선택",
       {

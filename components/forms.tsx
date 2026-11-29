@@ -18,7 +18,6 @@ import {
 import { WinePhotoInput, type BottlePhoto } from "./wine-photo-input";
 import type { AnalyzedBottlePhoto } from "./analysis/bottle-photos";
 import { DeletePhoto } from "./delete-photo";
-import { CatalogPicker } from "./catalog-picker";
 import { prepareUpload } from "@/lib/image-client";
 import {
   useState,
@@ -631,12 +630,10 @@ export function RatingForm({ wineId }: { wineId: string }) {
 }
 type InputLine = ReceiptInput["lines"][number];
 type EditorLine = Omit<InputLine, "line_amount" | "wines"> & {
-  labelEdited?: boolean;
   line_amount: number | "";
   wines: (Omit<InputLine["wines"][number], "bottle_quantity"> & {
     bottle_quantity: number | "";
     bottlePhoto?: BottlePhoto;
-    catalogOriginal?: string;
     analysisDetails?: ReceiptWineDetails | null;
     collectionMatch?: CollectionMatch;
   })[];
@@ -698,7 +695,6 @@ export function ReceiptForm({
   const [attachPhoto, setAttachPhoto] = useState(true);
   const [draft, setDraft] = useState<ReceiptAnalysis | null>(null);
   const [reviewed, setReviewed] = useState(false);
-  const [composingLine, setComposingLine] = useState<number | null>(null);
   const hasDraft = draft !== null || wineDraft;
   function switchSource(next: typeof inputSource) {
     if (next === inputSource) return;
@@ -1180,19 +1176,14 @@ export function ReceiptForm({
                     ? "라벨에 적힌 와인명"
                     : "영수증에 적힌 상품명"
                 }
-                onCompositionStart={() => setComposingLine(i)}
-                onCompositionEnd={() => setComposingLine(null)}
-                onBlur={() => setComposingLine(null)}
                 onChange={(e) =>
                   change(i, {
                     raw_label: e.target.value,
-                    labelEdited: true,
                     wines: l.wines.map((x) => ({
                       ...x,
                       wine_id: x.collectionMatch ? undefined : x.wine_id,
                       collectionMatch: undefined,
                       bottlePhoto: undefined,
-                      catalogOriginal: undefined,
                       analysisDetails: undefined,
                       wine_name: undefined,
                       producer: undefined,
@@ -1256,7 +1247,6 @@ export function ReceiptForm({
                                   ? matches[0].id
                                   : undefined) === bottle.wine_id,
                               ),
-                              catalogOriginal: undefined,
                             }
                           : bottle,
                       ),
@@ -1347,7 +1337,6 @@ export function ReceiptForm({
                                 country: undefined,
                                 region: undefined,
                                 grape: undefined,
-                                catalogOriginal: undefined,
                               }
                             : x,
                         ),
@@ -1427,59 +1416,11 @@ export function ReceiptForm({
                   </div>
                 </details>
               )}
-              <CatalogPicker
-                sourceLabel={
-                  inputSource === "wine-photo"
-                    ? "사진 속 와인명"
-                    : "영수증 상품명"
-                }
-                key={l.raw_label}
-                label={l.raw_label}
-                labelEdited={!!l.labelEdited}
-                labelComposing={composingLine === i}
-                selected={
-                  w.wine_name ??
-                  data.wines.find((x) => x.id === w.wine_id)?.name_ko ??
-                  null
-                }
-                onChoose={(c) =>
-                  setLines((current) =>
-                    current.map((line, index) =>
-                      index !== i || line.raw_label !== l.raw_label
-                        ? line
-                        : {
-                            ...line,
-                            wines: line.wines.map((x, k) =>
-                              k === j
-                                ? {
-                                    ...x,
-                                    wine_id: undefined,
-                                    collectionMatch: undefined,
-                                    bottlePhoto: undefined,
-                                    catalogOriginal: c?.original ?? undefined,
-                                    analysisDetails: undefined,
-                                    wine_name: c?.name,
-                                    description: undefined,
-                                    name_original: c?.original ?? undefined,
-                                    producer: c?.producer,
-                                    wine_type: undefined,
-                                    country: undefined,
-                                    region: undefined,
-                                    grape: undefined,
-                                  }
-                                : x,
-                            ),
-                          },
-                    ),
-                  )
-                }
-              />
               <WinePhotoInput
                 key={[l.raw_label, w.wine_id, w.wine_name, w.producer].join(
                   "|",
                 )}
                 name={
-                  w.catalogOriginal ||
                   w.wine_name ||
                   data.wines.find((v) => v.id === w.wine_id)?.name_original ||
                   data.wines.find((v) => v.id === w.wine_id)?.name_ko ||
