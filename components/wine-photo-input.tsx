@@ -146,21 +146,18 @@ export function WinePhotoInput({
         공개 병 사진 찾기
       </Button>
       <div className="form-grid">
-        {[false, true].map((camera) => (
-          <label className="field" key={String(camera)}>
-            {camera ? "병 사진 촬영" : "내 병 사진 선택"}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture={camera ? "environment" : undefined}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) void pick(file);
-              }}
-            />
-          </label>
-        ))}
+        <label className="field">
+          내 병 사진 선택
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void pick(file);
+            }}
+          />
+        </label>
       </div>
       <p role="status">{status}</p>
       {hits.map((hit) => (

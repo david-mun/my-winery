@@ -1,8 +1,4 @@
 import { test, expect } from "@playwright/test";
-// Browser checks must not send fixture receipt labels to the live catalogue.
-test.beforeEach(async ({ page }) => {
-  await page.route("**/api/wine-search", route => route.fulfill({json:{candidates:[], exactId:null}}));
-});
 test("private routes require authentication and direct API calls cannot mutate", async ({
   page,
   request,
@@ -395,39 +391,74 @@ test("public demo keeps manual input without exposing paid image analysis",async
   await expect(page.getByRole("button",{name:"Gemini로 분석"})).toHaveCount(0);
 });
 
-test("public wine search offers candidates and preserves the receipt label when skipped or reset",async({page})=>{
-  await page.route("**/api/wine-search",async route=>{
-    expect(route.request().postDataJSON()).toEqual({q:"예시 상품명"});
-    await route.fulfill({json:{candidates:[{id:"wine-1",name:"예시 정식명",producer:"생산자",original:"Example",country:"프랑스"}],exactId:null}});
-  });
+test("manual purchase entry keeps the original receipt label and an editable wine name", async ({
+  page,
+}) => {
   await page.goto("/demo?view=purchases");
-  const label=page.getByLabel("영수증 상품명",{exact:true});
-  await label.fill("예시 초안");
+  const label = page.getByLabel("영수증 상품명", { exact: true });
+  const name = page.getByLabel("저장할 와인명", { exact: true });
   await label.fill("예시 상품명");
-  await expect(page.getByRole("list",{name:"공개 와인 검색 후보"})).toBeVisible();
-  const name=page.getByText("저장할 와인명:").locator("..");
-  await expect(name).toContainText("예시 상품명");
-  await page.getByRole("button",{name:/예시 정식명/}).click();
-  await expect(name).toContainText("예시 정식명");
+  await expect(name).toHaveValue("예시 상품명");
+  await name.fill("예시 정식명");
+  await expect(name).toHaveValue("예시 정식명");
   await expect(label).toHaveValue("예시 상품명");
-  await page.getByRole("button",{name:"영수증 상품명 그대로 사용"}).click();
-  await expect(name).toContainText("예시 상품명");
+  await expect(page.getByLabel("공개 와인 DB 검색어")).toHaveCount(0);
+  await page.getByRole("button", { name: "입력 검증", exact: true }).click();
+  await expect(
+    page.getByText("금액 검증 통과 · 데모에서는 저장하지 않습니다."),
+  ).toBeVisible();
 });
 
-test("offers licensed bottle images for the selected wine and lets the owner replace one with a camera file",async({page})=>{
-  await page.route("**/api/wine-search",r=>r.fulfill({json:{exactId:"v",candidates:[{id:"v",name:"가상 와인",original:"Example Estate",producer:"Example",country:"FR"}]}}));
-  await page.route("https://commons.wikimedia.org/w/api.php?**", r=>{
-    expect(new URL(r.request().url()).searchParams.get("gsrsearch")).toBe("Example Estate wine");
-    return r.fulfill({json:{query:{pages:[{pageid:777,title:"File:Example Wine.jpg",imageinfo:[{url:"https://upload.wikimedia.org/wikipedia/commons/1/11/Example.jpg",mime:"image/jpeg",extmetadata:{LicenseShortName:{value:"CC0"},Artist:{value:"Example"},LicenseUrl:{value:"https://creativecommons.org/publicdomain/zero/1.0/deed.en"}}}]}]}}});
+test("offers licensed bottle images for the entered wine and lets the owner replace one with a photo file", async ({
+  page,
+}) => {
+  await page.route("https://commons.wikimedia.org/w/api.php?**", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("gsrsearch")).toBe(
+      "Example Estate wine",
+    );
+    return route.fulfill({
+      json: {
+        query: {
+          pages: [
+            {
+              pageid: 777,
+              title: "File:Example Wine.jpg",
+              imageinfo: [
+                {
+                  url: "https://upload.wikimedia.org/wikipedia/commons/1/11/Example.jpg",
+                  mime: "image/jpeg",
+                  extmetadata: {
+                    LicenseShortName: { value: "CC0" },
+                    Artist: { value: "Example" },
+                    LicenseUrl: {
+                      value: "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
   });
-  await page.route("https://upload.wikimedia.org/**",r=>r.fulfill({path:"public/icons/icon-192.png",contentType:"image/png"}));
+  await page.route("https://upload.wikimedia.org/**", (route) => {
+    return route.fulfill({
+      path: "public/icons/icon-192.png",
+      contentType: "image/png",
+    });
+  });
   await page.goto("/demo?view=purchases");
-  await page.getByLabel("영수증 상품명",{exact:true}).fill("가상 와인");
-  await expect(page.getByText("이름이 일치하는 와인을 연결했습니다.")).toBeVisible();
-  await page.locator("summary").filter({hasText:"와인 병 사진"}).click();
-  await page.getByRole("button",{name:"공개 병 사진 찾기"}).click();
-  await page.getByRole("button",{name:"이 사진 선택"}).click();
-  await expect(page.getByAltText("와인 병 사진 미리보기")).toHaveAttribute("src",/^https:/);
-  await page.getByLabel("병 사진 촬영").setInputFiles("public/icons/icon-192.png");
-  await expect(page.getByAltText("와인 병 사진 미리보기")).toHaveAttribute("src",/^blob:/);
+  await page.getByLabel("영수증 상품명", { exact: true }).fill("가상 와인");
+  await page.getByLabel("저장할 와인명", { exact: true }).fill("Example Estate");
+  await page.locator("summary").filter({ hasText: "와인 병 사진" }).click();
+  await page.getByRole("button", { name: "공개 병 사진 찾기" }).click();
+  await page.getByRole("button", { name: "이 사진 선택" }).click();
+  const preview = page.getByAltText("와인 병 사진 미리보기");
+  await expect(preview).toHaveAttribute("src", /^https:/);
+  await expect(page.locator('input[type="file"][capture]')).toHaveCount(0);
+  await page
+    .getByLabel("내 병 사진 선택", { exact: true })
+    .setInputFiles("public/icons/icon-192.png");
+  await expect(preview).toHaveAttribute("src", /^blob:/);
 });

@@ -349,21 +349,23 @@ export function PhotoAnalysis({
             }}
           />
         </label>
-        <label className="text-link">
-          카메라 촬영
-          <input
-            type="file"
-            aria-label={`${label} 카메라 촬영`}
-            accept="image/jpeg,image/png,image/webp"
-            capture="environment"
-            disabled={disabled || !ready || editing || preparing}
-            onChange={(e) => {
-              const picked = e.target.files?.[0];
-              e.target.value = "";
-              if (picked) void choose([picked]);
-            }}
-          />
-        </label>
+        {task === "wine-label" && (
+          <label className="text-link">
+            카메라 촬영
+            <input
+              type="file"
+              aria-label={`${label} 카메라 촬영`}
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              disabled={disabled || !ready || editing || preparing}
+              onChange={(e) => {
+                const picked = e.target.files?.[0];
+                e.target.value = "";
+                if (picked) void choose([picked]);
+              }}
+            />
+          </label>
+        )}
         {file && (
           <Button
             type="button"
