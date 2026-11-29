@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { z } from "zod";
 import { pageUser } from "@/lib/auth";
 import { DeletePhoto } from "@/components/delete-photo";
 import { collection } from "@/lib/data";
@@ -12,15 +13,23 @@ export default async function Receipt({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ photo?: string; bottle?: string }>;
 }) {
-  const { db } = await pageUser(),
-    { id } = await params,
-    data = await collection(db),
-    receipt = data.receipts.find((r) => r.id === id);
+  const [viewer, { id }, notice] = await Promise.all([
+    pageUser(),
+    params,
+    searchParams,
+  ]);
+  if (!z.guid().safeParse(id).success) notFound();
+  const data = await collection(viewer, {
+    wines: true,
+    receipts: { column: "id", value: id },
+    lines: { column: "receipt_id", value: id },
+    links: true,
+    merchants: true,
+    assets: true,
+  });
+  const receipt = data.receipts.find((r) => r.id === id);
   if (!receipt) notFound();
-  const notice = await searchParams;
-  const lines = data.lines
-    .filter((l) => l.receipt_id === id)
-    .sort((a, b) => a.line_no - b.line_no);
+  const lines = data.lines.sort((a, b) => a.line_no - b.line_no);
   const initial = {
     ...receipt,
     lines: lines
@@ -69,6 +78,8 @@ export default async function Receipt({
                           <img
                             src={"/api/media/" + a.id}
                             alt="구매한 와인 병 사진"
+                            loading="lazy"
+                            decoding="async"
                             width="72"
                             style={{ maxHeight: 100, objectFit: "contain" }}
                           />
@@ -116,7 +127,15 @@ export default async function Receipt({
       <section className="panel">
         <details>
           <summary className="text-link">구매 기록 수정</summary>
-          <ReceiptForm data={data} initial={initial} />
+          <ReceiptForm
+            data={{
+              wines: data.wines,
+              receipts: data.receipts,
+              merchants: data.merchants,
+              assets: data.assets,
+            }}
+            initial={initial}
+          />
         </details>
       </section>
       <DeleteButton

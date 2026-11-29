@@ -124,6 +124,8 @@ export function WinePhotoInput({
         <img
           alt="와인 병 사진 미리보기"
           src={src}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           style={{ maxHeight: 140, maxWidth: "100%", objectFit: "contain" }}
         />

@@ -2,8 +2,8 @@ import { WineForm } from "@/components/forms";
 import { pageUser } from "@/lib/auth";
 import { collection } from "@/lib/data";
 export default async function NewWine() {
-  const { db } = await pageUser();
-  const data = await collection(db);
+  const viewer = await pageUser();
+  const { wines } = await collection(viewer, { wines: true });
   return (
     <>
       <div className="page-heading">
@@ -16,7 +16,7 @@ export default async function NewWine() {
         </div>
       </div>
       <section className="panel">
-        <WineForm existingWines={data.wines} />
+        <WineForm existingWines={wines} />
       </section>
     </>
   );

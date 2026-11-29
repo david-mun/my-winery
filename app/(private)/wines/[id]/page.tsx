@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { z } from "zod";
 import { pageUser } from "@/lib/auth";
 import { collection } from "@/lib/data";
 import { WineDetail } from "@/components/wines";
@@ -14,10 +15,18 @@ export default async function Detail({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { db } = await pageUser(),
-    { id } = await params,
-    data = await collection(db),
-    wine = data.wines.find((w) => w.id === id);
+  const [viewer, { id }] = await Promise.all([pageUser(), params]);
+  if (!z.guid().safeParse(id).success) notFound();
+  const data = await collection(viewer, {
+    wines: { column: "id", value: id },
+    notes: { column: "wine_id", value: id },
+    ratings: { column: "wine_id", value: id },
+    receipts: true,
+    lines: true,
+    links: { column: "wine_id", value: id },
+    assets: { column: "wine_id", value: id },
+  });
+  const wine = data.wines.find((w) => w.id === id);
   if (!wine) notFound();
   return (
     <WineDetail data={data} id={id}>

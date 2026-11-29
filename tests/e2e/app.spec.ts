@@ -177,6 +177,7 @@ test("manifest and original install icons are available", async ({
   expect((await request.get("/icons/icon-192.png")).ok()).toBe(true);
 });
 test("authenticated owner can create wine, receipt, note, edit and delete without leaking to another account", async ({
+  browser,
   page,
   request,
 }, info) => {
@@ -193,9 +194,8 @@ test("authenticated owner can create wine, receipt, note, edit and delete withou
   await expect(page.getByRole("link", { name: "구매 기록 추가", exact: true })).toHaveAttribute("href", "/purchases/new");
   // Keep exercising the legacy direct form; the collection now routes additions through purchases.
   await page.goto("/wines/new");
-  await page
-    .getByLabel("와인 이름 *", { exact: true })
-    .fill("테스트 셀러 " + info.project.name);
+  const wineName = "테스트 셀러 " + info.project.name;
+  await page.getByLabel("와인 이름 *", { exact: true }).fill(wineName);
   await page.getByLabel("국가", { exact: true }).fill("프랑스");
   await page.getByLabel("종류", {exact:true}).selectOption("white");
   await page.getByRole("button", { name: "와인 저장", exact: true }).click();
@@ -208,9 +208,57 @@ test("authenticated owner can create wine, receipt, note, edit and delete withou
 
   const photo = page.getByAltText("내 와인 사진");
   const photoUrl = await photo.getAttribute("src");
+  const privatePhoto = new URL(photoUrl!, wineUrl).href;
+  const signedPhoto = await page.request.get(privatePhoto, { maxRedirects: 0 });
+  expect(signedPhoto.status()).toBe(307);
+  expect(signedPhoto.headers()["cache-control"]).toContain("no-store");
+  expect((await request.get(privatePhoto, { maxRedirects: 0 })).status()).toBe(
+    401,
+  );
+  const otherOwner = await browser.newContext();
+  try {
+    const auth = await otherOwner.request.post(
+      new URL("/api/auth/login", wineUrl).href,
+      {
+        headers: { origin: new URL(wineUrl).origin },
+        data: {
+          email: `admin-${info.project.name}@example.test`,
+          password: "LocalTestPassword123!",
+        },
+      },
+    );
+    expect(auth.ok()).toBe(true);
+    const deniedPhoto = await otherOwner.request.get(privatePhoto, {
+      maxRedirects: 0,
+    });
+    expect(deniedPhoto.status()).toBe(404);
+    expect(deniedPhoto.headers().location).toBeUndefined();
+  } finally {
+    await otherOwner.close();
+  }
+
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ ...viewport, height: 100 });
+  await page.goto("/wines");
+  const listCard = page.locator(".wine-card").filter({
+    has: page.getByRole("heading", { name: wineName, exact: true }),
+  });
+  const listCover = listCard.getByAltText(wineName, { exact: true });
+  await expect(listCard).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(listCover).toHaveCount(0);
+  await page.setViewportSize(viewport);
+  await listCard.scrollIntoViewIfNeeded();
+  await expect(listCover).toHaveAttribute("loading", "lazy");
+  await expect
+    .poll(() => listCover.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await listCard.click();
+  await expect(page).toHaveURL(wineUrl);
   await page.reload();
   const cover = page.locator(".detail-hero img");
   await expect(cover).toHaveAttribute("src", photoUrl!);
+  await expect(cover).toHaveAttribute("loading", "eager");
   await expect(cover).toHaveCSS("object-fit", "contain");
   await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "사진 삭제", exact: true }).click();
@@ -258,7 +306,7 @@ test("authenticated owner can create wine, receipt, note, edit and delete withou
   const denied = await page.request.get("/api/admin/users");
   expect(denied.status()).toBe(403);
   const anon = await request.get(wineUrl);
-  expect(await anon.text()).not.toContain('테스트 셀러 '+info.project.name);
+  expect(await anon.text()).not.toContain(wineName);
   // App Router may stream the login redirect; the browser navigation test above checks its destination.
   await page.goto(receiptUrl);
   page.once("dialog", (d) => d.accept());
@@ -329,6 +377,14 @@ test("admin invitation, acceptance and account deactivation are enforced", async
   await expect(guest).toHaveURL(/\/login/);
   expect(
     (await guest.request.get("http://127.0.0.1:3100/api/admin/users")).status(),
+  ).toBe(403);
+  expect(
+    (
+      await guest.request.get(
+        new URL("/api/media/" + invited.id, guest.url()).href,
+        { maxRedirects: 0 },
+      )
+    ).status(),
   ).toBe(403);
   await context.close();
 });

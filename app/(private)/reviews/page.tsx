@@ -2,8 +2,8 @@ import Link from "next/link";
 import { pageUser } from "@/lib/auth";
 import { collection } from "@/lib/data";
 export default async function Reviews() {
-  const { db } = await pageUser(),
-    data = await collection(db);
+  const viewer = await pageUser();
+  const data = await collection(viewer, { wines: true, notes: true });
   return (
     <>
       <p className="eyebrow">TASTING JOURNAL</p>
@@ -11,7 +11,12 @@ export default async function Reviews() {
       <p className="subtitle">그날의 향과 맛, 그리고 기억.</p>
       <section className="panel">
         {data.notes.map((n) => (
-          <Link className="record-row" key={n.id} href={"/wines/" + n.wine_id}>
+          <Link
+            className="record-row"
+            key={n.id}
+            href={"/wines/" + n.wine_id}
+            prefetch={false}
+          >
             <div>
               <strong>
                 {data.wines.find((w) => w.id === n.wine_id)?.name_ko}

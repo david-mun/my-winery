@@ -22,6 +22,7 @@ import {
   type Wine,
 } from "@/lib/domain";
 import { countryFlag } from "@/lib/country-flag";
+import { LazyWinePhoto } from "./lazy-wine-photo";
 import { WineSort } from "./wine-sort";
 import { RatingFilter } from "./rating-filter";
 import { Button } from "./ui/button";
@@ -46,27 +47,43 @@ export function Bottle({ type = "white" }: { type?: string }) {
 function WineCover({
   wine,
   assets,
+  list = false,
 }: {
   wine: Wine;
   assets: Collection["assets"];
+  list?: boolean;
 }) {
   const photo = assets.find((asset) => asset.wine_id === wine.id);
-  return photo ? (
-    <img
-      className="wine-photo"
-      src={`/api/media/${photo.id}`}
-      alt={wine.name_ko}
-    />
-  ) : (
-    <Bottle type={wine.wine_type} />
+  const className = `${list ? "wine-visual" : "detail-bottle"} ${wine.wine_type}`;
+  const bottle = <Bottle type={wine.wine_type} />;
+  if (!photo) return <div className={className}>{bottle}</div>;
+
+  const src = `/api/media/${photo.id}`;
+  if (list)
+    return (
+      <LazyWinePhoto className={className} src={src} alt={wine.name_ko}>
+        {bottle}
+      </LazyWinePhoto>
+    );
+  return (
+    <div className={className}>
+      <img
+        className="wine-photo"
+        src={src}
+        alt={wine.name_ko}
+        loading="eager"
+        decoding="async"
+      />
+    </div>
   );
 }
+type WineViewData = Omit<Collection, "merchants">;
 export function WineList({
   data,
   filters = {},
   demo = false,
 }: {
-  data: Collection;
+  data: WineViewData;
   filters?: Filters;
   demo?: boolean;
 }) {
@@ -228,10 +245,9 @@ export function WineList({
               <Link
                 className="wine-card"
                 href={demo ? `/demo?wine=${s.wine.id}` : `/wines/${s.wine.id}`}
+                prefetch={demo ? undefined : false}
               >
-                <div className={`wine-visual ${s.wine.wine_type}`}>
-                  <WineCover wine={s.wine} assets={data.assets} />
-                </div>
+                <WineCover wine={s.wine} assets={data.assets} list />
                 <div className="wine-card-content">
                   <div className="wine-card-info">
                     <p className="wine-kind">{wineTypes[s.wine.wine_type]}</p>
@@ -338,7 +354,7 @@ export function WineDetail({
   demo = false,
   children,
 }: {
-  data: Collection;
+  data: WineViewData;
   id: string;
   demo?: boolean;
   children?: React.ReactNode;
@@ -352,9 +368,7 @@ export function WineDetail({
         ← 내 와인
       </Link>
       <div className="detail-hero">
-        <div className={`detail-bottle ${wine.wine_type}`}>
-          <WineCover wine={wine} assets={data.assets} />
-        </div>
+        <WineCover wine={wine} assets={data.assets} />
         <div>
           <p className="eyebrow">
             {wineTypes[wine.wine_type]} ·{" "}

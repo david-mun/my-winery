@@ -244,7 +244,11 @@ export const emptyCollection = (): Collection => ({
   merchants: [],
   assets: [],
 });
-export function wineSummary(wine: Wine, data: Collection) {
+type WineSummaryData = Pick<
+  Collection,
+  "notes" | "ratings" | "receipts" | "lines" | "links"
+>;
+export function wineSummary(wine: Wine, data: WineSummaryData) {
   const links = data.links.filter((l) => l.wine_id === wine.id);
   const lines = data.lines.filter((l) =>
     links.some((x) => x.receipt_line_id === l.id),
@@ -323,7 +327,10 @@ export function grapeNames(raw?: string | null) {
     ),
   ];
 }
-export function filteredWines(data: Collection, f: Filters) {
+export function filteredWines(
+  data: WineSummaryData & Pick<Collection, "wines">,
+  f: Filters,
+) {
   const vivinoMin = ratingMinimum(f.vivinoMin);
   const myMin = ratingMinimum(f.myMin);
   const result = data.wines
