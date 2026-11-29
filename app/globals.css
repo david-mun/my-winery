@@ -1232,3 +1232,11 @@ footer span {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.vivino-picker { min-width: 0; margin: 1rem 0; padding: 1rem; border: 1px solid var(--border, #ddd); border-radius: 12px; }
+.vivino-picker legend { padding: 0 .4rem; font-weight: 600; }
+.vivino-picker input { min-width: 0; width: 100%; }
+.vivino-search-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.vivino-search-row input { flex: 1 1 180px; }
+.vivino-picker ul { list-style: none; padding: 0; }
+.vivino-picker li { padding: .8rem 0; border-bottom: 1px solid var(--border, #ddd); overflow-wrap: anywhere; }
+.vivino-picker .text-link { display: inline-flex; align-items: center; min-height: 44px; }

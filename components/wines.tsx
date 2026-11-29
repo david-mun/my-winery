@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { visibleDescription } from "@/lib/wine-description";
+import { vivinoProductUrl } from "@/lib/vivino";
 import {
   Wine as WineIcon,
   Plus,
@@ -398,6 +399,18 @@ export function WineDetail({
             </div>
           </div>
           <p>현재 보유량 미확인</p>
+          {wine.vivino_url && vivinoProductUrl(wine.vivino_url) && (
+            <p>
+              <a
+                className="text-link"
+                href={wine.vivino_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Vivino 상품 보기 ↗
+              </a>
+            </p>
+          )}
           {visibleDescription(wine.description) && (
             <p className="subtitle">{visibleDescription(wine.description)}</p>
           )}

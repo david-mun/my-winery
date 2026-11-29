@@ -2,6 +2,7 @@
 /* Private signed images deliberately bypass the shared Next image optimizer. */
 /* eslint-disable @next/next/no-img-element */
 import { PhotoAnalysis } from "./analysis/photo-analysis";
+import { VivinoPicker } from "./vivino-picker";
 import {
   visibleDescription,
   preserveDescriptionMetadata,
@@ -244,6 +245,7 @@ export function WineForm({
 }) {
   const s = useSave();
   const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [vivinoUrl, setVivinoUrl] = useState(wine?.vivino_url ?? "");
   const [values, setValues] = useState({
     name_ko: wine?.name_ko ?? "",
     name_original: wine?.name_original ?? "",
@@ -281,6 +283,7 @@ export function WineForm({
     )
       return;
     const w = result.analysis.wine;
+    setVivinoUrl("");
     setValues({
       name_ko: wineDisplayName(w),
       name_original: wineDisplayName(w),
@@ -315,6 +318,7 @@ export function WineForm({
               wine ? "PATCH" : "POST",
               {
                 ...value,
+                vivino_url: vivinoUrl || null,
                 description: preserveDescriptionMetadata(
                   value.description,
                   wine?.description,
@@ -368,7 +372,10 @@ export function WineForm({
             required
             maxLength={200}
             value={values.name_ko}
-            onChange={(e) => setValues({ ...values, name_ko: e.target.value })}
+            onChange={(e) => {
+              setVivinoUrl("");
+              setValues({ ...values, name_ko: e.target.value });
+            }}
           />
         </Field>
         <Field label="종류">
@@ -402,7 +409,11 @@ export function WineForm({
               name={key}
               maxLength={200}
               value={values[key]}
-              onChange={(e) => setValues({ ...values, [key]: e.target.value })}
+              onChange={(e) => {
+                if (key === "producer" || key === "name_original")
+                  setVivinoUrl("");
+                setValues({ ...values, [key]: e.target.value });
+              }}
             />
           </Field>
         ))}
@@ -417,6 +428,13 @@ export function WineForm({
           />
         </Field>
       </div>
+      <VivinoPicker
+        key={[values.name_original, values.name_ko, values.producer].join("|")}
+        name={values.name_original || values.name_ko}
+        value={vivinoUrl}
+        onChange={(url) => setVivinoUrl(url ?? "")}
+        disabled={s.busy || analysisBusy}
+      />
       {duplicate && (
         <p role="status">
           같은 이름의 와인이 이미 있습니다.{" "}
@@ -1185,6 +1203,7 @@ export function ReceiptForm({
                       collectionMatch: undefined,
                       bottlePhoto: undefined,
                       analysisDetails: undefined,
+                      vivino_url: undefined,
                       wine_name: undefined,
                       producer: undefined,
                       description: undefined,
@@ -1226,6 +1245,7 @@ export function ReceiptForm({
                                   ? matches[0].id
                                   : undefined,
                               wine_name: name,
+                              vivino_url: undefined,
                               description: details.summary_ko ?? undefined,
                               name_original: details.name_en ?? undefined,
                               producer:
@@ -1273,6 +1293,7 @@ export function ReceiptForm({
                                   wine_name: chosen?.name_ko ?? x.wine_name,
                                   producer: chosen?.producer ?? undefined,
                                   analysisDetails: undefined,
+                                  vivino_url: undefined,
                                   description: undefined,
                                   name_original: undefined,
                                   wine_type: undefined,
@@ -1332,6 +1353,7 @@ export function ReceiptForm({
                                 description: undefined,
                                 name_original: undefined,
                                 analysisDetails: undefined,
+                                vivino_url: undefined,
                                 producer: undefined,
                                 wine_type: undefined,
                                 country: undefined,
@@ -1416,10 +1438,42 @@ export function ReceiptForm({
                   </div>
                 </details>
               )}
+              {!demo && (
+                <VivinoPicker
+                  key={[
+                    "vivino",
+                    l.raw_label,
+                    w.wine_id,
+                    w.wine_name,
+                    w.name_original,
+                    w.analysisDetails?.name_en,
+                  ].join("|")}
+                  name={
+                    w.name_original ||
+                    w.analysisDetails?.name_en ||
+                    data.wines.find((v) => v.id === w.wine_id)?.name_original ||
+                    w.wine_name ||
+                    l.raw_label
+                  }
+                  value={w.vivino_url}
+                  disabled={s.busy || analysisBusy}
+                  onChange={(url) =>
+                    change(i, {
+                      wines: l.wines.map((b, k) =>
+                        k === j ? { ...b, vivino_url: url } : b,
+                      ),
+                    })
+                  }
+                />
+              )}
               <WinePhotoInput
-                key={[l.raw_label, w.wine_id, w.wine_name, w.producer].join(
-                  "|",
-                )}
+                key={[
+                  "photo",
+                  l.raw_label,
+                  w.wine_id,
+                  w.wine_name,
+                  w.producer,
+                ].join("|")}
                 name={
                   w.wine_name ||
                   data.wines.find((v) => v.id === w.wine_id)?.name_original ||

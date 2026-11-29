@@ -17,11 +17,11 @@ const jwk = {
 type TestUser = { id: string; email: string; role: string; password: string };
 const users: TestUser[] = [];
 for (const project of ["mobile-360", "mobile-390", "tablet", "desktop"]) {
-  for (const role of ["member", "admin"]) {
+  for (const role of ["member", "admin", "vivino"]) {
     const u = {
       id: randomUUID(),
       email: `${role}-${project}@example.test`,
-      role,
+      role: role === "vivino" ? "member" : role,
       password: "LocalTestPassword123!",
     };
     users.push(u);
@@ -34,7 +34,7 @@ for (const project of ["mobile-360", "mobile-390", "tablet", "desktop"]) {
     ]);
     await db.query("insert into app_user_roles(user_id,role) values($1,$2)", [
       u.id,
-      role,
+      u.role,
     ]);
   }
 }
