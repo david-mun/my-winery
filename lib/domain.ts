@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { vivinoReference } from "./vivino";
+import { vivinoReference, vivinoObservation } from "./vivino";
 export const wineTypes = {
   red: "레드",
   white: "화이트",
@@ -34,25 +34,32 @@ export const date = z
       v <= today(),
     "유효한 날짜를 입력해 주세요.",
   );
-export const wineInput = z.object({
-  name_ko: z.string().trim().min(1).max(200),
-  name_original: text,
-  producer: text,
-  wine_type: z.enum([
-    "red",
-    "white",
-    "sparkling",
-    "rose",
-    "dessert",
-    "fortified",
-    "other",
-  ]),
-  grape: text,
-  country: text,
-  region: text,
-  description: z.string().max(5000).nullable(),
-  vivino_url: vivinoReference,
-});
+export const wineInput = z
+  .object({
+    name_ko: z.string().trim().min(1).max(200),
+    name_original: text,
+    producer: text,
+    wine_type: z.enum([
+      "red",
+      "white",
+      "sparkling",
+      "rose",
+      "dessert",
+      "fortified",
+      "other",
+    ]),
+    grape: text,
+    country: text,
+    region: text,
+    description: z.string().max(5000).nullable(),
+    vivino_url: vivinoReference,
+    vivino_observation: vivinoObservation.optional(),
+  })
+  .refine(
+    (v) =>
+      !v.vivino_observation || v.vivino_observation.source_url === v.vivino_url,
+    "평점 출처와 선택한 URL이 일치해야 합니다.",
+  );
 export const noteInput = z
   .object({
     wine_id: z.uuid(),
@@ -103,20 +110,27 @@ export const ratingInput = z
     "평점 범위와 빈티지가 일치해야 합니다.",
   );
 const money = z.number().int().min(0).max(1_000_000_000);
-const bottle = z.object({
-  wine_id: z.uuid().optional(),
-  wine_name: z.string().trim().min(1).max(300).optional(),
-  producer: z.string().trim().max(200).nullable().optional(),
-  name_original: z.string().trim().max(200).nullable().optional(),
-  description: z.string().trim().max(5000).nullable().optional(),
-  vivino_url: vivinoReference,
-  wine_type: wineInput.shape.wine_type.optional(),
-  country: z.string().trim().max(200).nullable().optional(),
-  region: z.string().trim().max(200).nullable().optional(),
-  grape: z.string().trim().max(200).nullable().optional(),
-  vintage_label: vintage,
-  bottle_quantity: z.number().int().min(1).max(10000),
-});
+const bottle = z
+  .object({
+    wine_id: z.uuid().optional(),
+    wine_name: z.string().trim().min(1).max(300).optional(),
+    producer: z.string().trim().max(200).nullable().optional(),
+    name_original: z.string().trim().max(200).nullable().optional(),
+    description: z.string().trim().max(5000).nullable().optional(),
+    vivino_url: vivinoReference,
+    vivino_observation: vivinoObservation.optional(),
+    wine_type: wineInput.shape.wine_type.optional(),
+    country: z.string().trim().max(200).nullable().optional(),
+    region: z.string().trim().max(200).nullable().optional(),
+    grape: z.string().trim().max(200).nullable().optional(),
+    vintage_label: vintage,
+    bottle_quantity: z.number().int().min(1).max(10000),
+  })
+  .refine(
+    (v) =>
+      !v.vivino_observation || v.vivino_observation.source_url === v.vivino_url,
+    "평점 출처와 선택한 URL이 일치해야 합니다.",
+  );
 const line = z
   .object({
     line_kind: z.enum(["wine", "bundle"]),
@@ -184,6 +198,7 @@ export type Rating = Omit<
   score: number | null;
   source_row?: number | null;
   created_at: string;
+  is_selected_reference?: boolean;
 };
 export type Receipt = {
   id: string;
@@ -276,6 +291,7 @@ export function wineSummary(wine: Wine, data: WineSummaryData) {
     .filter((r) => r.wine_id === wine.id)
     .sort(
       (a, b) =>
+        Number(!!b.is_selected_reference) - Number(!!a.is_selected_reference) ||
         (b.checked_on ?? "").localeCompare(a.checked_on ?? "") ||
         Number(b.rating_scope === "ALL_VINTAGES") -
           Number(a.rating_scope === "ALL_VINTAGES") ||

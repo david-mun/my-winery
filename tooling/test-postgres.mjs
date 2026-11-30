@@ -30,10 +30,15 @@ try{
   assert.equal((await ca.query("select vintage_label from receipt_line_wines")).rows[0].vintage_label,"UNKNOWN");
   assert.deepEqual((await ca.query("select description,name_original from wines")).rows[0],{description:"한국어 와인 설명",name_original:"Local Test Wine"});
   const ca2=await session(a);
+  const reference="https://www.vivino.com/w/1182890";
+  await Promise.all([ca,ca2].map((c,i)=>c.query("select save_wine_with_observation($1,$2)",[{vivino_url:reference,vivino_observation:{source_url:reference,score:i?4.2:4.1,checked_on:"2025-10-10"}},r.targets[0][0]])));
+  assert.equal((await ca.query("select * from external_ratings where is_selected_reference")).rowCount,1);
+  assert.equal((await cb.query("select * from external_ratings")).rowCount,0);
+  assert.equal((await ca.query("select source_url from external_ratings where is_selected_reference")).rows[0].source_url,reference);
   const updated=await Promise.allSettled([ca,ca2].map(c=>c.query("select save_receipt($1)",[{...receipt,id:r.id,version:1}])));
   assert.equal(updated.filter(x=>x.status==="fulfilled").length,1);
   const changed=await Promise.allSettled([[ca,a],[cb,b]].map(([c,id])=>c.query("select manage_user($1,'active','member')",[id])));
   assert.equal(changed.filter(x=>x.status==="fulfilled").length,1);
   assert.equal((await main.query("select count(*)::int as n from app_user_roles where role='admin'")).rows[0].n,1);
-  console.log("PASS: native PostgreSQL, double migration, RLS isolation, purchase photo targets, concurrent receipt edits and last-admin changes.");
+  console.log("PASS: native PostgreSQL, double migration, RLS isolation, purchase photo targets, concurrent Vivino observations, receipt edits and last-admin changes.");
 } finally{await Promise.allSettled(clients.map(c=>c.end()));await server.stop();}

@@ -432,6 +432,9 @@ export function WineDetail({
             <div className="record-row" key={r.id}>
               <div>
                 <strong>★ {r.score?.toFixed(1) ?? "미확인"}</strong>
+                {r.is_selected_reference && (
+                  <p>선택한 Vivino 상품 관측 · 빈티지 범위 미확인</p>
+                )}
                 <p>
                   {r.checked_on ?? "확인일 미상"} ·{" "}
                   {r.verification_status === "needs_review"
