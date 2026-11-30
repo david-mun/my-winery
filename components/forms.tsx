@@ -22,6 +22,7 @@ import { DeletePhoto } from "./delete-photo";
 import { prepareUpload } from "@/lib/image-client";
 import {
   useState,
+  useCallback,
   useId,
   cloneElement,
   isValidElement,
@@ -43,6 +44,7 @@ import {
   type ReceiptInput,
   type Asset,
 } from "@/lib/domain";
+import type { VivinoObservation } from "@/lib/vivino";
 export async function request(url: string, method: string, body?: unknown) {
   const res = await fetch(url, {
     method,
@@ -246,6 +248,9 @@ export function WineForm({
   const s = useSave();
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [vivinoUrl, setVivinoUrl] = useState(wine?.vivino_url ?? "");
+  const [vivinoObservation, setVivinoObservation] =
+    useState<VivinoObservation>();
+  const [vivinoBusy, setVivinoBusy] = useState(false);
   const [values, setValues] = useState({
     name_ko: wine?.name_ko ?? "",
     name_original: wine?.name_original ?? "",
@@ -284,6 +289,7 @@ export function WineForm({
       return;
     const w = result.analysis.wine;
     setVivinoUrl("");
+    setVivinoObservation(undefined);
     setValues({
       name_ko: wineDisplayName(w),
       name_original: wineDisplayName(w),
@@ -301,7 +307,7 @@ export function WineForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (duplicate || (reviewRequired && !reviewed)) return;
+        if (vivinoBusy || duplicate || (reviewRequired && !reviewed)) return;
         void s.save(async () => {
           let id = savedId;
           if (!id) {
@@ -319,6 +325,7 @@ export function WineForm({
               {
                 ...value,
                 vivino_url: vivinoUrl || null,
+                vivino_observation: vivinoObservation,
                 description: preserveDescriptionMetadata(
                   value.description,
                   wine?.description,
@@ -335,6 +342,7 @@ export function WineForm({
               upload.set("target", id!);
               upload.set("file", photo);
               await request("/api/media", "POST", upload);
+              setPhoto(null);
             } catch {
               s.setMessage(
                 "와인은 저장됐지만 사진 첨부에 실패했습니다. 다시 눌러 사진만 재시도하거나 상세로 이동하세요.",
@@ -342,6 +350,7 @@ export function WineForm({
               return;
             }
           }
+          if (wine) setSavedId(null);
           s.router.push("/wines/" + id);
         });
       }}
@@ -374,6 +383,7 @@ export function WineForm({
             value={values.name_ko}
             onChange={(e) => {
               setVivinoUrl("");
+              setVivinoObservation(undefined);
               setValues({ ...values, name_ko: e.target.value });
             }}
           />
@@ -410,8 +420,10 @@ export function WineForm({
               maxLength={200}
               value={values[key]}
               onChange={(e) => {
-                if (key === "producer" || key === "name_original")
+                if (key === "producer" || key === "name_original") {
                   setVivinoUrl("");
+                  setVivinoObservation(undefined);
+                }
                 setValues({ ...values, [key]: e.target.value });
               }}
             />
@@ -432,7 +444,12 @@ export function WineForm({
         key={[values.name_original, values.name_ko, values.producer].join("|")}
         name={values.name_original || values.name_ko}
         value={vivinoUrl}
-        onChange={(url) => setVivinoUrl(url ?? "")}
+        observation={vivinoObservation}
+        onBusyChange={setVivinoBusy}
+        onChange={(url, observation) => {
+          setVivinoUrl(url ?? "");
+          setVivinoObservation(observation);
+        }}
         disabled={s.busy || analysisBusy}
       />
       {duplicate && (
@@ -458,6 +475,7 @@ export function WineForm({
           disabled={
             s.busy ||
             analysisBusy ||
+            vivinoBusy ||
             !!duplicate ||
             (reviewRequired && !reviewed)
           }
@@ -672,6 +690,11 @@ export function ReceiptForm({
   demo?: boolean;
 }) {
   const s = useSave();
+  const [vivinoBusy, setVivinoBusy] = useState(0);
+  const handleVivinoBusy = useCallback(
+    (busy: boolean) => setVivinoBusy((n) => Math.max(0, n + (busy ? 1 : -1))),
+    [],
+  );
   const defaultLine = () => ({
     line_kind: "wine" as "wine" | "bundle",
     raw_label: wineId
@@ -848,7 +871,13 @@ export function ReceiptForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (analysisBusy || !paymentValid || (hasDraft && !reviewed)) return;
+        if (
+          vivinoBusy ||
+          analysisBusy ||
+          !paymentValid ||
+          (hasDraft && !reviewed)
+        )
+          return;
         const f = new FormData(e.currentTarget);
         s.save(async () => {
           const payload = receiptInput.parse({
@@ -1204,6 +1233,7 @@ export function ReceiptForm({
                       bottlePhoto: undefined,
                       analysisDetails: undefined,
                       vivino_url: undefined,
+                      vivino_observation: undefined,
                       wine_name: undefined,
                       producer: undefined,
                       description: undefined,
@@ -1246,6 +1276,7 @@ export function ReceiptForm({
                                   : undefined,
                               wine_name: name,
                               vivino_url: undefined,
+                              vivino_observation: undefined,
                               description: details.summary_ko ?? undefined,
                               name_original: details.name_en ?? undefined,
                               producer:
@@ -1294,6 +1325,7 @@ export function ReceiptForm({
                                   producer: chosen?.producer ?? undefined,
                                   analysisDetails: undefined,
                                   vivino_url: undefined,
+                                  vivino_observation: undefined,
                                   description: undefined,
                                   name_original: undefined,
                                   wine_type: undefined,
@@ -1354,6 +1386,7 @@ export function ReceiptForm({
                                 name_original: undefined,
                                 analysisDetails: undefined,
                                 vivino_url: undefined,
+                                vivino_observation: undefined,
                                 producer: undefined,
                                 wine_type: undefined,
                                 country: undefined,
@@ -1456,13 +1489,28 @@ export function ReceiptForm({
                     l.raw_label
                   }
                   value={w.vivino_url}
+                  observation={w.vivino_observation}
+                  onBusyChange={handleVivinoBusy}
                   disabled={s.busy || analysisBusy}
-                  onChange={(url) =>
-                    change(i, {
-                      wines: l.wines.map((b, k) =>
-                        k === j ? { ...b, vivino_url: url } : b,
+                  onChange={(url, observation) =>
+                    setLines((old) =>
+                      old.map((line, index) =>
+                        index === i
+                          ? {
+                              ...line,
+                              wines: line.wines.map((b, k) =>
+                                k === j
+                                  ? {
+                                      ...b,
+                                      vivino_url: url,
+                                      vivino_observation: observation,
+                                    }
+                                  : b,
+                              ),
+                            }
+                          : line,
                       ),
-                    })
+                    )
                   }
                 />
               )}
@@ -1649,6 +1697,7 @@ export function ReceiptForm({
           disabled={
             s.busy ||
             analysisBusy ||
+            vivinoBusy > 0 ||
             !paymentValid ||
             !lines.length ||
             (hasDraft && !reviewed)

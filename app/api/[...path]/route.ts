@@ -9,7 +9,6 @@ import { adminClient } from "@/lib/supabase/admin";
 import { AppError, requireActiveUser, requireUser } from "@/lib/auth";
 import { assertOrigin, dbError, fail } from "@/lib/http";
 import { wineInput, noteInput, ratingInput, receiptInput } from "@/lib/domain";
-import { identityKey } from "@/lib/security";
 import { checkProof, clearProof } from "@/lib/auth-proof";
 import { sanitizeImage } from "@/lib/image";
 import { cleanupAssets } from "@/lib/cleanup";
@@ -88,7 +87,9 @@ async function handle(req: Request, ctx: Context) {
       throw new AppError(404, "찾을 수 없습니다.");
     }
     const { db, user } =
-      resource === "admin" ? await requireUser(true) : await requireActiveUser();
+      resource === "admin"
+        ? await requireUser(true)
+        : await requireActiveUser();
     if (req.method !== "GET") await rate("write:" + user.id, 60);
     if (resource === "media") {
       if (req.method === "POST") {
@@ -409,7 +410,12 @@ async function handle(req: Request, ctx: Context) {
         let value: Record<string, unknown>;
         if (resource === "wines") {
           const v = wineInput.parse(body);
-          value = { ...v, identity_key: identityKey(v.name_ko, v.producer) };
+          const { data, error } = await db.rpc("save_wine_with_observation", {
+            payload: v,
+            target: req.method === "PATCH" ? uuid.parse(id) : null,
+          });
+          dbError(error);
+          return NextResponse.json(data);
         } else if (resource === "reviews") value = noteInput.parse(body);
         else if (resource === "ratings") value = ratingInput.parse(body);
         else

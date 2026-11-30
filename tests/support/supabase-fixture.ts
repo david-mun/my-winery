@@ -237,7 +237,7 @@ const server = createServer((req, res) => {
           const result = await db.query(
             `select public.${quote(name)}(${entries.map(([k], i) => `${quote(k)} => $${i + 1}`).join(",")}) result`,
             entries.map(([, v]) =>
-              typeof v === "object" ? JSON.stringify(v) : v,
+              typeof v === "object" && v !== null ? JSON.stringify(v) : v,
             ),
           );
           await db.exec("commit");

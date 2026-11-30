@@ -68,8 +68,9 @@ it("stores selected Vivino references atomically, preserves skipped links, rejec
     (await value("select vivino_url from wines where id=$1", [id]))?.vivino_url,
   ).toBe(payload.lines[0].wines[0].vivino_url);
   expect((await value("select count(*)::int n from external_ratings"))?.n).toBe(
-    0,
+    1,
   );
+  expect((await value("select score,checked_on,is_selected_reference from external_ratings"))).toMatchObject({score:null,checked_on:null,is_selected_reference:true});
   expect(
     (
       await value(
