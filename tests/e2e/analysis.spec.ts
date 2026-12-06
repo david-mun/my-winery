@@ -696,12 +696,7 @@ test("Gemini receipt remains local until consent, preserves bundle/discount and 
   await expect(
     page.getByLabel("저장할 와인명", { exact: true }).nth(2),
   ).toHaveValue("가상 상세 와인 C");
-  await expect(
-    page
-      .locator(".purchase-line .vivino-picker")
-      .nth(2)
-      .getByLabel("Vivino 검색어"),
-  ).toHaveValue("Example Estate Sauvignon Blanc");
+  await expect(page.locator(".purchase-line .vivino-picker")).toHaveCount(0);
   await expect(
     page.getByLabel("영수증 상품명", { exact: true }).nth(1),
   ).toHaveValue("가상 와인 C 2025");
@@ -746,6 +741,10 @@ test("Gemini receipt remains local until consent, preserves bundle/discount and 
       .locator(".detail-hero .subtitle")
       .filter({ hasText: receiptDetailsFixture.summary_ko! }),
   ).toBeVisible();
+  await page.getByText("외부 평점 관측 추가", { exact: true }).click();
+  await expect(page.getByLabel("Vivino 검색어", { exact: true })).toHaveValue(
+    "Example Estate Sauvignon Blanc",
+  );
   await expect(page.getByLabel(/빈티지/)).toHaveCount(0);
   await page.goto("/wines");
   const card = page
