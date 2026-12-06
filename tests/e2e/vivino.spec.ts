@@ -97,7 +97,7 @@ test("owner edits an existing observation without duplicates and matching contro
   const login = await other.request.post("/api/auth/login", {
     headers: { Origin: "http://127.0.0.1:3100" },
     data: {
-      email: `member-${info.project.name}@example.test`,
+      email: `rating-other-${info.project.name}@example.test`,
       password: "LocalTestPassword123!",
     },
   });

@@ -17,11 +17,11 @@ const jwk = {
 type TestUser = { id: string; email: string; role: string; password: string };
 const users: TestUser[] = [];
 for (const project of ["mobile-360", "mobile-390", "tablet", "desktop"]) {
-  for (const role of ["member", "admin", "vivino"]) {
+  for (const role of ["member", "admin", "vivino", "rating-other"]) {
     const u = {
       id: randomUUID(),
       email: `${role}-${project}@example.test`,
-      role: role === "vivino" ? "member" : role,
+      role: role === "admin" ? "admin" : "member",
       password: "LocalTestPassword123!",
     };
     users.push(u);
