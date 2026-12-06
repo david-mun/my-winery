@@ -22,7 +22,6 @@ import { DeletePhoto } from "./delete-photo";
 import { prepareUpload } from "@/lib/image-client";
 import {
   useState,
-  useCallback,
   useId,
   cloneElement,
   isValidElement,
@@ -44,7 +43,6 @@ import {
   type ReceiptInput,
   type Asset,
 } from "@/lib/domain";
-import type { VivinoObservation } from "@/lib/vivino";
 export async function request(url: string, method: string, body?: unknown) {
   const res = await fetch(url, {
     method,
@@ -247,10 +245,6 @@ export function WineForm({
 }) {
   const s = useSave();
   const [analysisBusy, setAnalysisBusy] = useState(false);
-  const [vivinoUrl, setVivinoUrl] = useState(wine?.vivino_url ?? "");
-  const [vivinoObservation, setVivinoObservation] =
-    useState<VivinoObservation>();
-  const [vivinoBusy, setVivinoBusy] = useState(false);
   const [values, setValues] = useState({
     name_ko: wine?.name_ko ?? "",
     name_original: wine?.name_original ?? "",
@@ -288,8 +282,6 @@ export function WineForm({
     )
       return;
     const w = result.analysis.wine;
-    setVivinoUrl("");
-    setVivinoObservation(undefined);
     setValues({
       name_ko: wineDisplayName(w),
       name_original: wineDisplayName(w),
@@ -307,7 +299,7 @@ export function WineForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (vivinoBusy || duplicate || (reviewRequired && !reviewed)) return;
+        if (duplicate || (reviewRequired && !reviewed)) return;
         void s.save(async () => {
           let id = savedId;
           if (!id) {
@@ -324,8 +316,6 @@ export function WineForm({
               wine ? "PATCH" : "POST",
               {
                 ...value,
-                vivino_url: vivinoUrl || null,
-                vivino_observation: vivinoObservation,
                 description: preserveDescriptionMetadata(
                   value.description,
                   wine?.description,
@@ -382,8 +372,6 @@ export function WineForm({
             maxLength={200}
             value={values.name_ko}
             onChange={(e) => {
-              setVivinoUrl("");
-              setVivinoObservation(undefined);
               setValues({ ...values, name_ko: e.target.value });
             }}
           />
@@ -420,10 +408,6 @@ export function WineForm({
               maxLength={200}
               value={values[key]}
               onChange={(e) => {
-                if (key === "producer" || key === "name_original") {
-                  setVivinoUrl("");
-                  setVivinoObservation(undefined);
-                }
                 setValues({ ...values, [key]: e.target.value });
               }}
             />
@@ -440,18 +424,6 @@ export function WineForm({
           />
         </Field>
       </div>
-      <VivinoPicker
-        key={[values.name_original, values.name_ko, values.producer].join("|")}
-        name={values.name_original || values.name_ko}
-        value={vivinoUrl}
-        observation={vivinoObservation}
-        onBusyChange={setVivinoBusy}
-        onChange={(url, observation) => {
-          setVivinoUrl(url ?? "");
-          setVivinoObservation(observation);
-        }}
-        disabled={s.busy || analysisBusy}
-      />
       {duplicate && (
         <p role="status">
           같은 이름의 와인이 이미 있습니다.{" "}
@@ -475,7 +447,6 @@ export function WineForm({
           disabled={
             s.busy ||
             analysisBusy ||
-            vivinoBusy ||
             !!duplicate ||
             (reviewRequired && !reviewed)
           }
@@ -594,69 +565,115 @@ export function NoteForm({ wineId, note }: { wineId: string; note?: Note }) {
     </form>
   );
 }
-export function RatingForm({ wineId }: { wineId: string }) {
+export function RatingForm({
+  wineId,
+  wineName,
+}: {
+  wineId: string;
+  wineName: string;
+}) {
   const s = useSave();
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [score, setScore] = useState("");
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [entry, setEntry] = useState(0);
+  function changeUrl(url: string) {
+    if (url !== sourceUrl) setScore("");
+    setSourceUrl(url);
+  }
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const f = new FormData(e.currentTarget);
+        if (s.busy || searchBusy) return;
+        const form = e.currentTarget;
+        const f = new FormData(form);
         s.save(async () => {
           await request("/api/ratings", "POST", {
             wine_id: wineId,
             source: "vivino",
-            score: Number(string(f, "score")),
-            rating_scope: "ALL_VINTAGES",
+            score: Number(score),
+            rating_scope: "UNKNOWN",
             checked_on: string(f, "checked_on"),
-            source_url: string(f, "source_url"),
+            source_url: sourceUrl.trim(),
             verification_status: string(f, "verification_status"),
             notes: optional(f, "notes"),
           });
+          form.reset();
+          setSourceUrl("");
+          setScore("");
+          setEntry((n) => n + 1);
           s.setMessage("외부 평점 관측을 추가했습니다.");
         });
       }}
     >
-      <div className="form-grid">
-        <Field label="Vivino 점수">
-          <input
-            type="number"
-            name="score"
-            min="0"
-            max="5"
-            step="0.1"
-            required
-          />
-        </Field>
-        <Field label="확인일">
-          <input
-            name="checked_on"
-            type="date"
-            max={today()}
-            required
-            defaultValue={today()}
-          />
-        </Field>
-        <Field label="Vivino URL" wide>
-          <input
-            name="source_url"
-            type="url"
-            required
-            placeholder="https://www.vivino.com/…"
-          />
-        </Field>
-        <Field label="상품 매칭 상태">
-          <select name="verification_status">
-            <option value="unverified">미검증</option>
-            <option value="verified">직접 확인됨</option>
-            <option value="needs_review">매칭 확인 필요</option>
-          </select>
-        </Field>
-        <Field label="메모" wide>
-          <textarea name="notes" maxLength={5000} />
-        </Field>
-      </div>
+      <VivinoPicker
+        key={[wineId, wineName, entry].join("|")}
+        name={wineName}
+        value={sourceUrl}
+        onChange={changeUrl}
+        onBusyChange={setSearchBusy}
+        disabled={s.busy}
+      />
+      <fieldset
+        disabled={s.busy}
+        className="rating-fields"
+        aria-label="외부 평점 입력"
+      >
+        <div className="form-grid">
+          <Field label="Vivino URL" wide>
+            <input
+              name="source_url"
+              type="url"
+              required
+              maxLength={1000}
+              value={sourceUrl}
+              onChange={(e) => changeUrl(e.target.value)}
+              placeholder="검색 결과에서 선택하거나 Vivino URL을 붙여 넣으세요"
+            />
+          </Field>
+          <Field label="Vivino 점수">
+            <input
+              type="number"
+              name="score"
+              min="0"
+              max="5"
+              step="0.1"
+              required
+              value={score}
+              onChange={(e) => setScore(e.target.value)}
+              placeholder="상품 페이지에서 확인한 점수"
+            />
+          </Field>
+          <Field label="확인일">
+            <input
+              name="checked_on"
+              type="date"
+              max={today()}
+              required
+              defaultValue={today()}
+            />
+          </Field>
+          <Field label="상품 매칭 상태">
+            <select name="verification_status">
+              <option value="unverified">미검증</option>
+              <option value="verified">직접 확인됨</option>
+              <option value="needs_review">매칭 확인 필요</option>
+            </select>
+          </Field>
+          <Field label="메모" wide>
+            <textarea name="notes" maxLength={5000} />
+          </Field>
+        </div>
+        <p className="muted">
+          선택한 Vivino 페이지에서 평점을 확인해 직접 입력하세요. URL과 점수는
+          관측 추가를 눌러 함께 저장합니다.
+        </p>
+      </fieldset>
       <div className="form-actions">
-        <Button disabled={s.busy}>관측 추가</Button>
+        <Button disabled={s.busy || searchBusy}>
+          {s.busy ? "저장 중…" : "관측 추가"}
+        </Button>
         <span role="status" className="form-message">
           {s.message}
         </span>
@@ -690,11 +707,6 @@ export function ReceiptForm({
   demo?: boolean;
 }) {
   const s = useSave();
-  const [vivinoBusy, setVivinoBusy] = useState(0);
-  const handleVivinoBusy = useCallback(
-    (busy: boolean) => setVivinoBusy((n) => Math.max(0, n + (busy ? 1 : -1))),
-    [],
-  );
   const defaultLine = () => ({
     line_kind: "wine" as "wine" | "bundle",
     raw_label: wineId
@@ -871,13 +883,7 @@ export function ReceiptForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (
-          vivinoBusy ||
-          analysisBusy ||
-          !paymentValid ||
-          (hasDraft && !reviewed)
-        )
-          return;
+        if (analysisBusy || !paymentValid || (hasDraft && !reviewed)) return;
         const f = new FormData(e.currentTarget);
         s.save(async () => {
           const payload = receiptInput.parse({
@@ -1471,49 +1477,6 @@ export function ReceiptForm({
                   </div>
                 </details>
               )}
-              {!demo && (
-                <VivinoPicker
-                  key={[
-                    "vivino",
-                    l.raw_label,
-                    w.wine_id,
-                    w.wine_name,
-                    w.name_original,
-                    w.analysisDetails?.name_en,
-                  ].join("|")}
-                  name={
-                    w.name_original ||
-                    w.analysisDetails?.name_en ||
-                    data.wines.find((v) => v.id === w.wine_id)?.name_original ||
-                    w.wine_name ||
-                    l.raw_label
-                  }
-                  value={w.vivino_url}
-                  observation={w.vivino_observation}
-                  onBusyChange={handleVivinoBusy}
-                  disabled={s.busy || analysisBusy}
-                  onChange={(url, observation) =>
-                    setLines((old) =>
-                      old.map((line, index) =>
-                        index === i
-                          ? {
-                              ...line,
-                              wines: line.wines.map((b, k) =>
-                                k === j
-                                  ? {
-                                      ...b,
-                                      vivino_url: url,
-                                      vivino_observation: observation,
-                                    }
-                                  : b,
-                              ),
-                            }
-                          : line,
-                      ),
-                    )
-                  }
-                />
-              )}
               <WinePhotoInput
                 key={[
                   "photo",
@@ -1697,7 +1660,6 @@ export function ReceiptForm({
           disabled={
             s.busy ||
             analysisBusy ||
-            vivinoBusy > 0 ||
             !paymentValid ||
             !lines.length ||
             (hasDraft && !reviewed)

@@ -200,6 +200,16 @@ export type Rating = Omit<
   created_at: string;
   is_selected_reference?: boolean;
 };
+export function compareRatings(a: Rating, b: Rating) {
+  return (
+    (b.checked_on ?? "").localeCompare(a.checked_on ?? "") ||
+    b.created_at.localeCompare(a.created_at) ||
+    Number(b.rating_scope === "ALL_VINTAGES") -
+      Number(a.rating_scope === "ALL_VINTAGES") ||
+    (a.source_row ?? Infinity) - (b.source_row ?? Infinity) ||
+    b.id.localeCompare(a.id)
+  );
+}
 export type Receipt = {
   id: string;
   purchased_on: string;
@@ -289,16 +299,7 @@ export function wineSummary(wine: Wine, data: WineSummaryData) {
       : null;
   const rating = data.ratings
     .filter((r) => r.wine_id === wine.id)
-    .sort(
-      (a, b) =>
-        Number(!!b.is_selected_reference) - Number(!!a.is_selected_reference) ||
-        (b.checked_on ?? "").localeCompare(a.checked_on ?? "") ||
-        Number(b.rating_scope === "ALL_VINTAGES") -
-          Number(a.rating_scope === "ALL_VINTAGES") ||
-        (a.source_row ?? Infinity) - (b.source_row ?? Infinity) ||
-        b.created_at.localeCompare(a.created_at) ||
-        b.id.localeCompare(a.id),
-    )[0];
+    .sort(compareRatings)[0];
   const notes = data.notes
     .filter((r) => r.wine_id === wine.id)
     .sort(

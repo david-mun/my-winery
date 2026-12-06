@@ -69,7 +69,11 @@ export default async function Detail({
       <section className="panel">
         <details>
           <summary className="text-link">외부 평점 관측 추가</summary>
-          <RatingForm wineId={id} />
+          <RatingForm
+            key={id}
+            wineId={id}
+            wineName={wine.name_original || wine.name_ko}
+          />
         </details>
       </section>
       <section className="panel">
