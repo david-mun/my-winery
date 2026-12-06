@@ -12,7 +12,7 @@ import { AppError, requireUser } from "../lib/auth";
 import { adminClient } from "../lib/supabase/admin";
 import { today, wineInput, wineSummary, emptyCollection } from "../lib/domain";
 const url = "https://www.vivino.com/w/1182890";
-it("shows a current selected URL with unknown score instead of an unrelated historical score", () => {
+it("shows the latest confirmed observation and lets a new manual entry replace a legacy selected reference", () => {
   const wine = {
     id: "wine",
     name_ko: "Test",
@@ -52,8 +52,22 @@ it("shows a current selected URL with unknown score instead of an unrelated hist
       is_selected_reference: true,
     },
   ];
+  expect(wineSummary(wine, data).rating?.id).toBe("old");
+  data.ratings[1].score = 4.1;
+  data.ratings[1].checked_on = "2026-11-30";
+  data.ratings[1].created_at = "2026-11-30T01:00:00Z";
+  data.ratings.push({
+    ...base,
+    id: "manual",
+    source_url: "https://www.vivino.com/w/1655",
+    score: 4.3,
+    checked_on: "2026-11-30",
+    created_at: "2026-11-30T02:00:00Z",
+  });
+  expect(wineSummary(wine, data).rating?.id).toBe("manual");
+  expect(wineSummary(wine, data).rating?.score).toBe(4.3);
+  data.ratings[2].checked_on = "2026-11-28";
   expect(wineSummary(wine, data).rating?.id).toBe("current");
-  expect(wineSummary(wine, data).rating?.score).toBeNull();
 });
 const row = {
   "@type": "Product",

@@ -1,26 +1,18 @@
 "use client";
 import { useId, useRef, useState, useEffect } from "react";
 import { Button } from "./ui/button";
-import {
-  vivinoProductUrl,
-  vivinoObservation,
-  type VivinoCandidate,
-  type VivinoObservation,
-} from "@/lib/vivino";
-import { today } from "@/lib/domain";
+import { vivinoProductUrl, type VivinoCandidate } from "@/lib/vivino";
 
 export function VivinoPicker({
   name,
   value,
-  observation,
   onChange,
   onBusyChange,
   disabled = false,
 }: {
   name: string;
   value?: string | null;
-  observation?: VivinoObservation;
-  onChange: (url: string | undefined, observation?: VivinoObservation) => void;
+  onChange: (url: string) => void;
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
 }) {
@@ -45,40 +37,6 @@ export function VivinoPicker({
     },
     [onBusyChange],
   );
-  async function choose(url: string) {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
-    const unknown = { source_url: url, score: null, checked_on: null };
-    onChange(url, unknown);
-    setWorking(true);
-    setMessage("선택한 페이지의 평점을 확인하는 중…");
-    try {
-      const res = await fetch("/api/vivino-observation", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-        signal: current.signal,
-      });
-      if (!res.ok) throw new Error();
-      const result = vivinoObservation.parse((await res.json()).observation);
-      if (current.signal.aborted) return;
-      if (result.source_url !== url) throw new Error("SOURCE_MISMATCH");
-      onChange(url, result);
-      setMessage(
-        result.score === null
-          ? "평점을 확인하지 못했습니다. URL은 외부 평점 기록에 미확인으로 저장됩니다."
-          : "URL과 평점을 확인했습니다. 저장 버튼을 눌러 외부 평점 기록에 반영하세요.",
-      );
-    } catch {
-      if (!current.signal.aborted)
-        setMessage(
-          "평점을 확인하지 못했습니다. URL은 외부 평점 기록에 미확인으로 저장됩니다.",
-        );
-    } finally {
-      if (!current.signal.aborted) setWorking(false);
-    }
-  }
   async function search() {
     controller.current?.abort();
     const current = new AbortController();
@@ -103,7 +61,7 @@ export function VivinoPicker({
       setMessage(
         found.length
           ? "라벨과 비교해 맞는 상품을 선택하세요. 한 개여도 자동 선택하지 않습니다."
-          : "검색 결과가 없습니다. 검색어를 바꾸거나 링크 없이 계속하세요.",
+          : "검색 결과가 없습니다. 검색어를 바꾸거나 Vivino URL을 직접 입력하세요.",
       );
     } catch (error) {
       if (!current.signal.aborted)
@@ -116,7 +74,7 @@ export function VivinoPicker({
   }
   return (
     <fieldset className="vivino-picker" disabled={disabled}>
-      <legend>Vivino 참고 링크</legend>
+      <legend>Vivino URL 검색</legend>
       <label htmlFor={id}>Vivino 검색어</label>
       <div className="vivino-search-row">
         <input
@@ -152,8 +110,8 @@ export function VivinoPicker({
         </Button>
       </div>
       <small>
-        검색 버튼을 누르면 와인명만 Tavily에 전송합니다. 상품을 선택하면 공개
-        페이지의 평점을 확인하고 저장 시 외부 평점 기록에 반영합니다.
+        검색 버튼을 누르면 와인명만 Tavily에 전송합니다. 맞는 상품을 선택한 뒤
+        Vivino 페이지에서 확인한 평점을 아래에 입력하세요.
       </small>
       <p role="status">{message}</p>
       {!!candidates.length && (
@@ -174,7 +132,13 @@ export function VivinoPicker({
                   type="button"
                   variant={value === c.url ? "default" : "outline"}
                   aria-pressed={value === c.url}
-                  onClick={() => void choose(c.url)}
+                  onClick={() => {
+                    onChange(c.url);
+                    setMessage(
+                      "상품을 선택했습니다. 링크에서 평점을 확인해 입력한 뒤 관측을 추가하세요.",
+                    );
+                  }}
+                  disabled={busy}
                 >
                   {value === c.url ? "선택됨" : "이 상품 선택"}
                 </Button>
@@ -196,56 +160,18 @@ export function VivinoPicker({
           </a>
         </p>
       )}
-      {observation && observation.source_url === value && (
-        <p>
-          외부 관측 평점:{" "}
-          {observation.score === null
-            ? "미확인"
-            : `${observation.score.toFixed(1)} / 5`}{" "}
-          · {observation.checked_on ?? "확인일 미상"} · 빈티지 범위 미확인
-        </p>
-      )}
-      {value && (
-        <label htmlFor={`${id}-rating`}>
-          Vivino에서 직접 확인한 평점 (선택)
-          <input
-            id={`${id}-rating`}
-            aria-label="Vivino에서 직접 확인한 평점 (선택)"
-            type="number"
-            min="0"
-            max="5"
-            step="0.1"
-            disabled={busy}
-            value={observation?.score ?? ""}
-            placeholder="조회되지 않으면 페이지에서 확인 후 입력"
-            onChange={(e) => {
-              const score =
-                e.target.value === "" ? null : Number(e.target.value);
-              onChange(value, {
-                source_url: value,
-                score,
-                checked_on: score === null ? null : today(),
-              });
-            }}
-          />
-          <small>
-            자동 조회가 안 되면 위 링크에서 직접 확인해 입력하세요. 비워두면
-            평점 미확인으로 저장합니다.
-          </small>
-        </label>
-      )}
       <Button
         type="button"
         variant="ghost"
         onClick={() => {
           controller.current?.abort();
           setWorking(false);
-          onChange(undefined);
+          onChange("");
           setCandidates([]);
-          setMessage("링크를 선택하지 않고 계속합니다.");
+          setMessage("선택을 해제했습니다. 검색하거나 URL을 직접 입력하세요.");
         }}
       >
-        선택 없이 계속
+        선택 해제
       </Button>
     </fieldset>
   );

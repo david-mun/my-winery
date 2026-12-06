@@ -1,19 +1,44 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { today } from "../../lib/domain";
 
-test.beforeEach(async ({ page }, info) => {
-  await page.route("**/api/vivino-observation", (route) => {
-    const { url } = route.request().postDataJSON();
-    return route.fulfill({
-      json: {
-        observation: {
-          source_url: url,
-          score: url.endsWith("1182890") ? 4.1 : 3.9,
-          checked_on: "2026-11-29",
-        },
-        title: "Test Vivino Product",
-      },
-    });
+const firstUrl = "https://www.vivino.com/w/1655";
+const secondUrl = "https://www.vivino.com/w/1182890";
+async function createWine(page: Page, name: string, legacy = false) {
+  const res = await page.request.post("/api/wines", {
+    headers: { Origin: "http://127.0.0.1:3100" },
+    data: {
+      name_ko: name,
+      name_original: "Cabernet Sauvignon",
+      producer: null,
+      wine_type: "red",
+      country: null,
+      region: null,
+      grape: "Cabernet Sauvignon",
+      description: null,
+      ...(legacy
+        ? {
+            vivino_url: firstUrl,
+            vivino_observation: {
+              source_url: firstUrl,
+              score: 4.8,
+              checked_on: today(),
+            },
+          }
+        : {}),
+    },
   });
+  expect(res.ok()).toBe(true);
+  return (await res.json()).id as string;
+}
+async function openObservation(page: Page) {
+  await page.getByText("외부 평점 관측 추가", { exact: true }).click();
+  return page
+    .locator("form")
+    .filter({
+      has: page.getByRole("button", { name: "관측 추가", exact: true }),
+    });
+}
+test.beforeEach(async ({ page }, info) => {
   await page.goto("/login");
   await page
     .getByLabel("이메일", { exact: true })
@@ -25,93 +50,110 @@ test.beforeEach(async ({ page }, info) => {
   await expect(page).toHaveURL(/\/wines$/);
 });
 
-test("owner selects a Vivino candidate, saves without a fabricated rating and can replace or clear the reference", async ({
+test("existing wine searches and saves a manual observation ahead of its legacy reference, without editing that reference", async ({
   page,
 }, info) => {
-  let calls = 0;
-  const name = `Vivino Test ${info.project.name}`;
+  const name = `Cabernet ${info.project.name}`;
+  const id = await createWine(page, name, true);
+  let searches = 0;
+  let lookups = 0;
+  await page.route("**/api/vivino-observation", (route) => {
+    lookups++;
+    return route.abort();
+  });
   await page.route("**/api/vivino-search", (route) => {
-    calls++;
-    expect(route.request().postDataJSON()).toEqual({ q: name });
+    searches++;
+    expect(route.request().postDataJSON()).toEqual({ q: "Cabernet Sauvignon" });
     return route.fulfill({
       json: {
         candidates: [
-          {
-            title: "Example Sauvignon Blanc",
-            url: "https://www.vivino.com/w/1182890",
-          },
-          {
-            title: "Example Other Blanc",
-            url: "https://www.vivino.com/w/1655",
-          },
+          { title: "Cabernet Sauvignon A", url: firstUrl },
+          { title: "Cabernet Sauvignon B", url: secondUrl },
         ],
       },
     });
   });
-  await page.goto("/purchases/new");
-  const picker = page.locator(".purchase-line .vivino-picker").first();
-  await page.getByLabel("영수증 상품명", { exact: true }).fill(name);
-  expect(calls).toBe(0);
-  await picker.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await expect(
-    page.getByRole("list", { name: "Vivino 상품 후보" }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "선택됨" })).toHaveCount(0);
-  await page.getByRole("button", { name: "이 상품 선택" }).first().click();
-  await expect(page.getByRole("button", { name: "선택됨" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await picker.getByRole("button", { name: "선택 없이 계속" }).click();
-  await expect(page.getByText("선택한 링크:", { exact: false })).toHaveCount(0);
-  await picker.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await page.getByRole("button", { name: "이 상품 선택" }).nth(1).click();
-  await picker.screenshot({
-    path: `test-results/vivino-picker-${info.project.name}.png`,
-  });
-  await page.getByLabel("품목 1 금액", { exact: true }).fill("10000");
-  const saved = page.waitForRequest(
-    (req) =>
-      new URL(req.url()).pathname === "/api/purchases" &&
-      req.method() === "POST",
-  );
-  await page.getByRole("button", { name: "구매 저장", exact: true }).click();
-  expect((await saved).postDataJSON().lines[0].wines[0].vivino_url).toBe(
-    "https://www.vivino.com/w/1655",
-  );
-  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]+$/);
-  await page.getByRole("link", { name, exact: true }).click();
-  await expect(
-    page.getByRole("link", { name: "Vivino 상품 보기 ↗", exact: true }),
-  ).toHaveAttribute("href", "https://www.vivino.com/w/1655");
-  await expect(page.getByText("★ 3.9", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("선택한 Vivino 상품 관측 · 빈티지 범위 미확인"),
-  ).toBeVisible();
-  await page.getByText("와인 정보 수정", { exact: true }).click();
-  await page.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await page.getByRole("button", { name: "이 상품 선택" }).first().click();
-  await expect(page.getByText(/외부 관측 평점: 4.1/)).toBeVisible();
-  await page.getByRole("button", { name: "와인 저장", exact: true }).click();
-  await expect(page.getByText("★ 4.1", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("선택한 Vivino 상품 관측 · 빈티지 범위 미확인"),
-  ).toHaveCount(1);
-  await page.getByRole("button", { name: "선택 없이 계속" }).click();
-  await page.getByRole("button", { name: "와인 저장", exact: true }).click();
+  await page.goto(`/wines/${id}`);
+  await expect(page.getByText("★ 4.8", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Vivino 상품 보기 ↗", exact: true }),
   ).toHaveCount(0);
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
+  await expect(page.getByText("Vivino 참고 링크", { exact: true })).toHaveCount(
+    0,
+  );
+  const form = await openObservation(page);
+  await expect(form.getByLabel("Vivino 검색어", { exact: true })).toHaveValue(
+    "Cabernet Sauvignon",
+  );
+  expect(searches).toBe(0);
+  await form.getByRole("button", { name: "Vivino 링크 찾기" }).click();
+  await expect(form.getByRole("button", { name: "선택됨" })).toHaveCount(0);
+  await form.getByRole("button", { name: "이 상품 선택" }).nth(1).click();
+  await expect(form.getByLabel("Vivino URL", { exact: true })).toHaveValue(
+    secondUrl,
+  );
+  await expect(form.getByLabel("Vivino 점수", { exact: true })).toBeEmpty();
+  await expect(
+    form.getByRole("link", { name: "Vivino 상품 확인 ↗" }),
+  ).toHaveAttribute("href", secondUrl);
+  await form.getByLabel("Vivino 점수", { exact: true }).fill("4.2");
+  await form.screenshot({
+    path: `test-results/vivino-observation-${info.project.name}.png`,
+  });
+  const saved = page.waitForRequest(
+    (req) =>
+      new URL(req.url()).pathname === "/api/ratings" && req.method() === "POST",
+  );
+  await form.getByRole("button", { name: "관측 추가", exact: true }).click();
+  expect((await saved).postDataJSON()).toMatchObject({
+    wine_id: id,
+    source_url: secondUrl,
+    score: 4.2,
+    checked_on: today(),
+    rating_scope: "UNKNOWN",
+  });
+  await expect(form.getByRole("status").last()).toHaveText(
+    "외부 평점 관측을 추가했습니다.",
+  );
+  const records = page
+    .locator("section")
+    .filter({
+      has: page.getByRole("heading", { name: "외부 평점 기록", exact: true }),
+    });
+  await expect(records.locator(".record-row").first()).toContainText("★ 4.2");
+  await expect(
+    records.locator(".record-row").first().getByRole("link"),
+  ).toHaveAttribute("href", secondUrl);
+  await expect(records.getByText("★ 4.8", { exact: true })).toBeVisible();
+  expect(lookups).toBe(0);
+  await page.getByText("와인 정보 수정", { exact: true }).click();
+  const edit = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: "와인 정보 수정" }) });
+  await expect(edit.locator(".vivino-picker")).toHaveCount(0);
+  await edit.getByLabel("와인 이름 *", { exact: true }).fill(name + " 수정");
+  const patched = page.waitForRequest(
+    (req) =>
+      new URL(req.url()).pathname === `/api/wines/${id}` &&
+      req.method() === "PATCH",
+  );
+  await edit.getByRole("button", { name: "와인 저장", exact: true }).click();
+  const payload = (await patched).postDataJSON();
+  expect(payload).not.toHaveProperty("vivino_url");
+  expect(payload).not.toHaveProperty("vivino_observation");
+  await expect(
+    page.getByRole("heading", { name: name + " 수정", exact: true }),
+  ).toBeVisible();
+  await expect(records.locator(".record-row").first()).toContainText("★ 4.2");
+  await page.goto("/wines");
+  const card = page.locator(".wine-card").filter({ hasText: name + " 수정" });
+  await expect(card).toContainText("4.2");
 });
 
-test("single candidates still need selection; empty results, quota errors and changed wines preserve manual purchase entry", async ({
+test("single search results require selection, URL changes clear the score, and failed saves preserve the draft", async ({
   page,
-}) => {
+}, info) => {
+  const id = await createWine(page, `Manual ${info.project.name}`);
   let mode = "single";
   await page.route("**/api/vivino-search", (route) =>
     mode === "error"
@@ -124,94 +166,86 @@ test("single candidates still need selection; empty results, quota errors and ch
             candidates:
               mode === "empty"
                 ? []
-                : [
-                    {
-                      title: "Single product",
-                      url: "https://www.vivino.com/w/1655",
-                    },
-                  ],
+                : [{ title: "Cabernet Sauvignon", url: firstUrl }],
           },
         }),
   );
-  await page.goto("/purchases/new");
-  const picker = page.locator(".purchase-line .vivino-picker").first();
-  await page
-    .getByLabel("영수증 상품명", { exact: true })
-    .fill("Single Test Wine");
-  await picker.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await expect(page.getByRole("button", { name: "이 상품 선택" })).toHaveCount(
+  await page.goto(`/wines/${id}`);
+  const form = await openObservation(page);
+  await form.getByRole("button", { name: "Vivino 링크 찾기" }).click();
+  await expect(form.getByRole("button", { name: "이 상품 선택" })).toHaveCount(
     1,
   );
-  await expect(page.getByRole("button", { name: "선택됨" })).toHaveCount(0);
-  await page.getByRole("button", { name: "이 상품 선택" }).click();
-  await page
-    .getByLabel("저장할 와인명", { exact: true })
-    .fill("Changed Test Wine");
-  await expect(page.getByText("선택한 링크:", { exact: false })).toHaveCount(0);
+  await expect(form.getByLabel("Vivino URL", { exact: true })).toBeEmpty();
+  await form.getByRole("button", { name: "이 상품 선택" }).click();
+  await form.getByLabel("Vivino 점수", { exact: true }).fill("4.1");
+  await form.getByRole("button", { name: "선택 해제" }).click();
+  await expect(form.getByLabel("Vivino URL", { exact: true })).toBeEmpty();
+  await expect(form.getByLabel("Vivino 점수", { exact: true })).toBeEmpty();
   mode = "empty";
-  await picker.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await expect(page.getByText(/검색 결과가 없습니다/)).toBeVisible();
+  await form.getByRole("button", { name: "Vivino 링크 찾기" }).click();
+  await expect(form.getByText(/검색 결과가 없습니다/)).toBeVisible();
   mode = "error";
-  await picker.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await expect(page.getByText("무료 검색 한도에 도달했습니다.")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "구매 저장", exact: true }),
-  ).toBeEnabled();
+  await form.getByRole("button", { name: "Vivino 링크 찾기" }).click();
+  await expect(form.getByText("무료 검색 한도에 도달했습니다.")).toBeVisible();
+  await form.getByLabel("Vivino URL", { exact: true }).fill(firstUrl);
+  await form.getByLabel("Vivino 점수", { exact: true }).fill("4.1");
+  await form.getByLabel("Vivino URL", { exact: true }).fill(secondUrl);
+  await expect(form.getByLabel("Vivino 점수", { exact: true })).toBeEmpty();
+  await form.getByLabel("Vivino 점수", { exact: true }).fill("4.3");
+  await page.route("**/api/ratings", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: "일시적으로 저장하지 못했습니다." },
+    }),
+  );
+  await form.getByRole("button", { name: "관측 추가", exact: true }).click();
+  await expect(form.getByText("일시적으로 저장하지 못했습니다.")).toBeVisible();
+  await expect(form.getByLabel("Vivino URL", { exact: true })).toHaveValue(
+    secondUrl,
+  );
+  await expect(form.getByLabel("Vivino 점수", { exact: true })).toHaveValue(
+    "4.3",
+  );
+  await page.unroute("**/api/ratings");
+  await form.getByRole("button", { name: "관측 추가", exact: true }).click();
+  await expect(page.getByText("★ 4.3", { exact: true })).toBeVisible();
+  await expect(form.getByLabel("Vivino URL", { exact: true })).toBeEmpty();
+  await expect(form.getByLabel("Vivino 점수", { exact: true })).toBeEmpty();
+  await page.reload();
+  await expect(page.getByText("★ 4.3", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });
 
-test("new direct wine registration and existing-wine purchases save manually confirmed scores when lookup is blocked", async ({
+test("new wines and purchases use the observation form after saving, without a separate Vivino reference control", async ({
   page,
 }, info) => {
-  const name = `Manual Vivino ${info.project.name}`;
-  await page.route("**/api/vivino-search", (route) =>
-    route.fulfill({
-      json: {
-        candidates: [{ title: name, url: "https://www.vivino.com/w/1182890" }],
-      },
-    }),
-  );
-  await page.route("**/api/vivino-observation", (route) =>
-    route.fulfill({
-      json: {
-        observation: {
-          source_url: "https://www.vivino.com/w/1182890",
-          score: null,
-          checked_on: null,
-        },
-        title: null,
-      },
-    }),
-  );
+  const name = `New Cabernet ${info.project.name}`;
   await page.goto("/wines/new");
+  await expect(page.locator(".vivino-picker")).toHaveCount(0);
   await page.getByLabel("와인 이름 *", { exact: true }).fill(name);
-  await page.getByLabel("종류", { exact: true }).selectOption("white");
-  await page.getByRole("button", { name: "Vivino 링크 찾기" }).click();
-  await page.getByRole("button", { name: "이 상품 선택" }).click();
-  await expect(page.getByText(/외부 관측 평점: 미확인/)).toBeVisible();
-  await page
-    .getByLabel("Vivino에서 직접 확인한 평점 (선택)", { exact: true })
-    .fill("4.2");
+  await page.getByLabel("종류", { exact: true }).selectOption("red");
   await page.getByRole("button", { name: "와인 저장", exact: true }).click();
   await expect(page).toHaveURL(/\/wines\/[0-9a-f-]+$/);
   const id = page.url().split("/").pop();
-  await expect(page.getByText("★ 4.2", { exact: true })).toBeVisible();
+  const form = await openObservation(page);
+  await expect(form.getByLabel("Vivino 검색어", { exact: true })).toHaveValue(
+    name,
+  );
+  await form.getByLabel("Vivino URL", { exact: true }).fill(firstUrl);
+  await form.getByLabel("Vivino 점수", { exact: true }).fill("4.4");
+  await form.getByRole("button", { name: "관측 추가", exact: true }).click();
+  await expect(page.getByText("★ 4.4", { exact: true })).toBeVisible();
   await page.goto(`/purchases/new?wine=${id}`);
-  await page
-    .locator(".purchase-line .vivino-picker")
-    .getByRole("button", { name: "Vivino 링크 찾기" })
-    .click();
-  await page.getByRole("button", { name: "이 상품 선택" }).click();
-  await expect(page.getByText(/외부 관측 평점: 미확인/)).toBeVisible();
-  await page
-    .getByLabel("Vivino에서 직접 확인한 평점 (선택)", { exact: true })
-    .fill("4.3");
+  await expect(page.locator(".vivino-picker")).toHaveCount(0);
   await page.getByLabel("품목 1 금액", { exact: true }).fill("10000");
   await page.getByRole("button", { name: "구매 저장", exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]+$/);
   await page.getByRole("link", { name, exact: true }).click();
   await expect(page).toHaveURL(`/wines/${id}`);
-  await expect(page.getByText("★ 4.3", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("선택한 Vivino 상품 관측 · 빈티지 범위 미확인"),
-  ).toHaveCount(1);
+  await expect(page.getByText("★ 4.4", { exact: true })).toBeVisible();
 });

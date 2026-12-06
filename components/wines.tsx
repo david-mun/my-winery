@@ -2,7 +2,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { visibleDescription } from "@/lib/wine-description";
-import { vivinoProductUrl } from "@/lib/vivino";
 import {
   Wine as WineIcon,
   Plus,
@@ -15,6 +14,7 @@ import {
   filteredWines,
   ratingMinimum,
   wineSummary,
+  compareRatings,
   wineTypes,
   grapeNames,
   won,
@@ -399,18 +399,6 @@ export function WineDetail({
             </div>
           </div>
           <p>현재 보유량 미확인</p>
-          {wine.vivino_url && vivinoProductUrl(wine.vivino_url) && (
-            <p>
-              <a
-                className="text-link"
-                href={wine.vivino_url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Vivino 상품 보기 ↗
-              </a>
-            </p>
-          )}
           {visibleDescription(wine.description) && (
             <p className="subtitle">{visibleDescription(wine.description)}</p>
           )}
@@ -428,13 +416,20 @@ export function WineDetail({
         <h2>외부 평점 기록</h2>
         {data.ratings
           .filter((r) => r.wine_id === id)
+          .sort(compareRatings)
           .map((r) => (
             <div className="record-row" key={r.id}>
               <div>
                 <strong>★ {r.score?.toFixed(1) ?? "미확인"}</strong>
-                {r.is_selected_reference && (
-                  <p>선택한 Vivino 상품 관측 · 빈티지 범위 미확인</p>
-                )}
+                <p>
+                  {r.rating_scope === "ALL_VINTAGES"
+                    ? "전체 빈티지"
+                    : r.rating_scope === "NV"
+                      ? "NV"
+                      : r.rating_scope === "VINTAGE"
+                        ? `${r.vintage_label} 빈티지`
+                        : "빈티지 범위 미확인"}
+                </p>
                 <p>
                   {r.checked_on ?? "확인일 미상"} ·{" "}
                   {r.verification_status === "needs_review"
