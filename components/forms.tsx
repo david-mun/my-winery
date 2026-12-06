@@ -42,6 +42,7 @@ import {
   type Collection,
   type ReceiptInput,
   type Asset,
+  type Rating,
 } from "@/lib/domain";
 export async function request(url: string, method: string, body?: unknown) {
   const res = await fetch(url, {
@@ -568,13 +569,15 @@ export function NoteForm({ wineId, note }: { wineId: string; note?: Note }) {
 export function RatingForm({
   wineId,
   wineName,
+  rating,
 }: {
   wineId: string;
   wineName: string;
+  rating?: Rating;
 }) {
   const s = useSave();
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [score, setScore] = useState("");
+  const [sourceUrl, setSourceUrl] = useState(rating?.source_url ?? "");
+  const [score, setScore] = useState(rating?.score?.toString() ?? "");
   const [searchBusy, setSearchBusy] = useState(false);
   const [entry, setEntry] = useState(0);
   function changeUrl(url: string) {
@@ -589,21 +592,33 @@ export function RatingForm({
         const form = e.currentTarget;
         const f = new FormData(form);
         s.save(async () => {
-          await request("/api/ratings", "POST", {
-            wine_id: wineId,
-            source: "vivino",
-            score: Number(score),
-            rating_scope: "UNKNOWN",
-            checked_on: string(f, "checked_on"),
-            source_url: sourceUrl.trim(),
-            verification_status: string(f, "verification_status"),
-            notes: optional(f, "notes"),
-          });
-          form.reset();
-          setSourceUrl("");
-          setScore("");
+          const sameProduct = rating?.source_url === sourceUrl.trim();
+          await request(
+            rating ? `/api/ratings/${rating.id}` : "/api/ratings",
+            rating ? "PATCH" : "POST",
+            {
+              wine_id: wineId,
+              source: "vivino",
+              score: Number(score),
+              rating_scope: sameProduct ? rating.rating_scope : "UNKNOWN",
+              vintage_label: sameProduct ? rating.vintage_label : "UNKNOWN",
+              checked_on: string(f, "checked_on"),
+              source_url: sourceUrl.trim(),
+              verification_status: rating?.verification_status ?? "unverified",
+              notes: optional(f, "notes"),
+            },
+          );
+          if (!rating) {
+            form.reset();
+            setSourceUrl("");
+            setScore("");
+          }
           setEntry((n) => n + 1);
-          s.setMessage("외부 평점 관측을 추가했습니다.");
+          s.setMessage(
+            rating
+              ? "외부 평점 기록을 수정했습니다."
+              : "외부 평점 관측을 추가했습니다.",
+          );
         });
       }}
     >
@@ -651,28 +666,25 @@ export function RatingForm({
               type="date"
               max={today()}
               required
-              defaultValue={today()}
+              defaultValue={rating?.checked_on ?? today()}
             />
           </Field>
-          <Field label="상품 매칭 상태">
-            <select name="verification_status">
-              <option value="unverified">미검증</option>
-              <option value="verified">직접 확인됨</option>
-              <option value="needs_review">매칭 확인 필요</option>
-            </select>
-          </Field>
           <Field label="메모" wide>
-            <textarea name="notes" maxLength={5000} />
+            <textarea
+              name="notes"
+              maxLength={5000}
+              defaultValue={rating?.notes ?? ""}
+            />
           </Field>
         </div>
         <p className="muted">
           선택한 Vivino 페이지에서 평점을 확인해 직접 입력하세요. URL과 점수는
-          관측 추가를 눌러 함께 저장합니다.
+          저장 버튼을 눌러 함께 반영합니다.
         </p>
       </fieldset>
       <div className="form-actions">
         <Button disabled={s.busy || searchBusy}>
-          {s.busy ? "저장 중…" : "관측 추가"}
+          {s.busy ? "저장 중…" : rating ? "관측 수정 저장" : "관측 추가"}
         </Button>
         <span role="status" className="form-message">
           {s.message}

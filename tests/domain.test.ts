@@ -95,12 +95,11 @@ describe("domain and migration", () => {
     expect(filteredWines(d, { type: ["white"], myMin: "4" })).toHaveLength(1);
     expect(wineSummary(d.wines[0], d).receipts).toHaveLength(1);
     expect(filteredWines(d, { sort: "priceAsc" }).at(-1)?.price).toBeNull();
+    const before = filteredWines(d, { vivinoMin: "4" }).map((x) => x.wine.id);
     d.ratings[0].verification_status = "needs_review";
-    expect(
-      filteredWines(d, { vivinoMin: "4" }).some(
-        (x) => x.wine.id === d.wines[0].id,
-      ),
-    ).toBe(false);
+    expect(filteredWines(d, { vivinoMin: "4" }).map((x) => x.wine.id)).toEqual(
+      before,
+    );
   });
   it("filters exact varietals within blends and combines grape with existing conditions", () => {
     const data = demoCollection();

@@ -32,11 +32,9 @@ async function createWine(page: Page, name: string, legacy = false) {
 }
 async function openObservation(page: Page) {
   await page.getByText("외부 평점 관측 추가", { exact: true }).click();
-  return page
-    .locator("form")
-    .filter({
-      has: page.getByRole("button", { name: "관측 추가", exact: true }),
-    });
+  return page.locator("form").filter({
+    has: page.getByRole("button", { name: "관측 추가", exact: true }),
+  });
 }
 test.beforeEach(async ({ page }, info) => {
   await page.goto("/login");
@@ -48,6 +46,75 @@ test.beforeEach(async ({ page }, info) => {
     .fill("LocalTestPassword123!");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(/\/wines$/);
+});
+
+test("owner edits an existing observation without duplicates and matching controls, while another owner cannot patch it", async ({
+  page,
+  browser,
+}, info) => {
+  const id = await createWine(page, `Editable ${info.project.name}`, true);
+  await page.goto(`/wines/${id}`);
+  const row = page.locator(".record-row").filter({ hasText: "★ 4.8" });
+  await row.getByText("외부 평점 수정", { exact: true }).click();
+  await expect(row.getByLabel("Vivino URL", { exact: true })).toHaveValue(
+    firstUrl,
+  );
+  await expect(row.getByLabel("Vivino 점수", { exact: true })).toHaveValue(
+    "4.8",
+  );
+  await expect(page.getByLabel("상품 매칭 상태")).toHaveCount(0);
+  await expect(
+    page.getByText(/매칭 미검증|매칭 확인됨|매칭 확인 필요/),
+  ).toHaveCount(0);
+  await row.getByLabel("Vivino URL", { exact: true }).fill(secondUrl);
+  await expect(row.getByLabel("Vivino 점수", { exact: true })).toBeEmpty();
+  await row.getByLabel("Vivino 점수", { exact: true }).fill("4.6");
+  await row.getByLabel("메모", { exact: true }).fill("직접 확인 후 수정");
+  const saved = page.waitForRequest(
+    (req) =>
+      new URL(req.url()).pathname.startsWith("/api/ratings/") &&
+      req.method() === "PATCH",
+  );
+  await row
+    .getByRole("button", { name: "관측 수정 저장", exact: true })
+    .click();
+  const req = await saved;
+  const ratingId = new URL(req.url()).pathname.split("/").pop();
+  await expect(page.getByText("외부 평점 기록을 수정했습니다.")).toBeVisible();
+  await page.reload();
+  const records = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "외부 평점 기록", exact: true }),
+  });
+  await expect(records.locator(".record-row")).toHaveCount(1);
+  await expect(records.getByText("★ 4.6", { exact: true })).toBeVisible();
+  await expect(
+    records.getByRole("link", { name: "Vivino에서 보기 ↗" }),
+  ).toHaveAttribute("href", secondUrl);
+  await expect(
+    records.locator("p.review-text").filter({ hasText: "직접 확인 후 수정" }),
+  ).toBeVisible();
+  const other = await browser.newContext({ baseURL: "http://127.0.0.1:3100" });
+  const login = await other.request.post("/api/auth/login", {
+    headers: { Origin: "http://127.0.0.1:3100" },
+    data: {
+      email: `member-${info.project.name}@example.test`,
+      password: "LocalTestPassword123!",
+    },
+  });
+  expect(login.ok()).toBe(true);
+  const denied = await other.request.patch(`/api/ratings/${ratingId}`, {
+    headers: { Origin: "http://127.0.0.1:3100" },
+    data: { ...req.postDataJSON(), score: 1 },
+  });
+  // PostgREST single-row updates can report an RLS-hidden row as 400 or 404.
+  expect([400, 404]).toContain(denied.status());
+  await other.close();
+  await page.goto("/wines");
+  await expect(
+    page
+      .locator(".wine-card")
+      .filter({ hasText: `Editable ${info.project.name}` }),
+  ).toContainText("4.6");
 });
 
 test("existing wine searches and saves a manual observation ahead of its legacy reference, without editing that reference", async ({
@@ -115,11 +182,9 @@ test("existing wine searches and saves a manual observation ahead of its legacy 
   await expect(form.getByRole("status").last()).toHaveText(
     "외부 평점 관측을 추가했습니다.",
   );
-  const records = page
-    .locator("section")
-    .filter({
-      has: page.getByRole("heading", { name: "외부 평점 기록", exact: true }),
-    });
+  const records = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "외부 평점 기록", exact: true }),
+  });
   await expect(records.locator(".record-row").first()).toContainText("★ 4.2");
   await expect(
     records.locator(".record-row").first().getByRole("link"),
