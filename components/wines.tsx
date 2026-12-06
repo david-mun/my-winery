@@ -27,6 +27,7 @@ import { LazyWinePhoto } from "./lazy-wine-photo";
 import { WineSort } from "./wine-sort";
 import { RatingFilter } from "./rating-filter";
 import { Button } from "./ui/button";
+import { RatingForm } from "./forms";
 export function Bottle({ type = "white" }: { type?: string }) {
   return (
     <div className={`bottle-art ${type}`} aria-hidden="true">
@@ -298,9 +299,6 @@ export function WineList({
                         {s.rating?.checked_on
                           ? `${s.rating.checked_on} 확인`
                           : "외부 평점 미등록"}
-                        {s.rating?.verification_status === "needs_review" && (
-                          <span className="rating-warning">매칭 확인 필요</span>
-                        )}
                       </p>
                     </div>
                     {s.tastingNote && (
@@ -419,7 +417,7 @@ export function WineDetail({
           .sort(compareRatings)
           .map((r) => (
             <div className="record-row" key={r.id}>
-              <div>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <strong>★ {r.score?.toFixed(1) ?? "미확인"}</strong>
                 <p>
                   {r.rating_scope === "ALL_VINTAGES"
@@ -430,14 +428,19 @@ export function WineDetail({
                         ? `${r.vintage_label} 빈티지`
                         : "빈티지 범위 미확인"}
                 </p>
-                <p>
-                  {r.checked_on ?? "확인일 미상"} ·{" "}
-                  {r.verification_status === "needs_review"
-                    ? "매칭 확인 필요"
-                    : r.verification_status === "verified"
-                      ? "매칭 확인됨"
-                      : "매칭 미검증"}
-                </p>
+                <p>{r.checked_on ?? "확인일 미상"}</p>
+                {r.notes && <p className="review-text">{r.notes}</p>}
+                {!demo && (
+                  <details>
+                    <summary className="text-link">외부 평점 수정</summary>
+                    <RatingForm
+                      key={r.id}
+                      wineId={id}
+                      wineName={wine.name_original || wine.name_ko}
+                      rating={r}
+                    />
+                  </details>
+                )}
               </div>
               {!demo && (
                 <a

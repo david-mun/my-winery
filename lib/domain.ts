@@ -377,9 +377,7 @@ export function filteredWines(
                 .toLowerCase(),
           )) &&
         (vivinoMin === null ||
-          (s.rating?.score != null &&
-            s.rating.verification_status !== "needs_review" &&
-            s.rating.score >= vivinoMin)) &&
+          (s.rating?.score != null && s.rating.score >= vivinoMin)) &&
         (myMin === null || (s.myRating !== null && s.myRating >= myMin))
       );
     });
@@ -404,14 +402,7 @@ export function filteredWines(
         cmp = a.wine.name_ko.localeCompare(b.wine.name_ko, "ko");
         break;
       case "vivino":
-        cmp = compareNullable(
-          a.rating?.verification_status === "needs_review"
-            ? null
-            : (a.rating?.score ?? null),
-          b.rating?.verification_status === "needs_review"
-            ? null
-            : (b.rating?.score ?? null),
-        );
+        cmp = compareNullable(a.rating?.score ?? null, b.rating?.score ?? null);
         break;
       case "mine":
         cmp = compareNullable(a.myRating, b.myRating);
